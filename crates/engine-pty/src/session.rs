@@ -567,6 +567,24 @@ impl PtyManager {
         Ok(())
     }
 
+    pub fn close_sessions_for_worktree(&self, worktree_id: &str) -> Vec<String> {
+        let ids: Vec<String> = {
+            let sessions = self.sessions.read();
+            sessions
+                .values()
+                .filter(|s| s.meta.lock().worktree_id == worktree_id)
+                .map(|s| s.id.clone())
+                .collect()
+        };
+        let mut closed = Vec::with_capacity(ids.len());
+        for id in ids {
+            if self.close_session(&id).is_ok() {
+                closed.push(id);
+            }
+        }
+        closed
+    }
+
     pub fn get_info(&self, session_id: &str) -> Result<TerminalSessionInfo, PtyError> {
         let session = self.get_session(session_id)?;
         Ok(session.info())

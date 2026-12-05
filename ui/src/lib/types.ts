@@ -7,6 +7,31 @@ export interface HudSnapshot {
   total_buffer_bytes: number;
 }
 
+export interface ProjectInfo {
+  id: string;
+  name: string;
+  path: string;
+  last_opened_ms: number;
+}
+
+export interface WorktreeStatusSummary {
+  branch: string;
+  ahead: number;
+  behind: number;
+  dirty: boolean;
+  changed_files: number;
+}
+
+export interface WorktreeInfo {
+  id: string;
+  project_id: string;
+  label: string;
+  path: string;
+  branch: string;
+  is_main: boolean;
+  status: WorktreeStatusSummary;
+}
+
 export interface ShellOption {
   id: string;
   label: string;
@@ -34,6 +59,8 @@ export interface BootstrapPayload {
   theme: 'dark' | 'light';
   hud: HudSnapshot;
   shells: ShellOption[];
+  projects: ProjectInfo[];
+  worktrees: WorktreeInfo[];
   sessions: TerminalSessionInfo[];
 }
 
@@ -48,5 +75,6 @@ export type EngineEvent =
       current: AgentStatus;
       title: string;
     }
+  | { kind: 'worktree_updated'; worktree: WorktreeInfo }
   | { kind: 'hud_updated'; hud: HudSnapshot }
   | { kind: 'config_reloaded' };

@@ -2,8 +2,12 @@
 
 use std::path::{Path, PathBuf};
 
+use engine_protocol::ProjectInfo;
+use parking_lot::Mutex;
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use uuid::Uuid;
 
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -75,13 +79,7 @@ pub fn load_or_create_config(path: &Path) -> Result<AppConfig, StoreError> {
     Ok(toml::from_str(&raw)?)
 }
 
-pub fn open_state_db(path: &Path) -> Result<rusqlite::Connection, StoreError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let conn = rusqlite::Connection::open(path)?;
-    conn.pragma_update(None, "journal_mode", "WAL")?;
-    conn.pragma_update(None, "synchronous", "NORMAL")?;
+fn init_schema(conn: &Connection) -> Result<(), StoreError> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS projects (
             id TEXT PRIMARY KEY,
@@ -101,7 +99,224 @@ pub fn open_state_db(path: &Path) -> Result<rusqlite::Connection, StoreError> {
             layout_json TEXT NOT NULL
         );",
     )?;
+    Ok(())
+}
+
+pub fn open_state_db(path: &Path) -> Result<Connection, StoreError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let conn = Connection::open(path)?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "synchronous", "NORMAL")?;
+    init_schema(&conn)?;
     Ok(conn)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorktreeMetaRecord {
+    pub id: String,
+    pub project_id: String,
+    pub label: String,
+    pub path: String,
+    pub last_opened_ms: i64,
+}
+
+/// Thread-safe persistence wrapper backed by WAL-mode SQLite.
+pub struct StateStore {
+    conn: Mutex<Connection>,
+}
+
+impl std::fmt::Debug for StateStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StateStore").finish()
+    }
+}
+
+impl StateStore {
+    pub fn open(path: &Path) -> Result<Self, StoreError> {
+        let conn = open_state_db(path)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    pub fn open_in_memory() -> Result<Self, StoreError> {
+        let conn = Connection::open_in_memory()?;
+        init_schema(&conn)?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+        })
+    }
+
+    pub fn upsert_project(
+        &self,
+        name: &str,
+        path: &str,
+        now_ms: i64,
+    ) -> Result<ProjectInfo, StoreError> {
+        let conn = self.conn.lock();
+        let new_id = Uuid::new_v4().to_string();
+        conn.execute(
+            "INSERT INTO projects (id, name, path, last_opened_ms)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(path) DO UPDATE SET
+               name = excluded.name,
+               last_opened_ms = excluded.last_opened_ms",
+            params![new_id, name, path, now_ms],
+        )?;
+        let project = conn.query_row(
+            "SELECT id, name, path, last_opened_ms FROM projects WHERE path = ?1",
+            params![path],
+            |row| {
+                Ok(ProjectInfo {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    path: row.get(2)?,
+                    last_opened_ms: row.get(3)?,
+                })
+            },
+        )?;
+        Ok(project)
+    }
+
+    pub fn list_projects(&self) -> Result<Vec<ProjectInfo>, StoreError> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, name, path, last_opened_ms
+             FROM projects
+             ORDER BY last_opened_ms DESC, name ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(ProjectInfo {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                path: row.get(2)?,
+                last_opened_ms: row.get(3)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for item in rows {
+            out.push(item?);
+        }
+        Ok(out)
+    }
+
+    pub fn get_project(&self, project_id: &str) -> Result<Option<ProjectInfo>, StoreError> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT id, name, path, last_opened_ms FROM projects WHERE id = ?1",
+            params![project_id],
+            |row| {
+                Ok(ProjectInfo {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    path: row.get(2)?,
+                    last_opened_ms: row.get(3)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    pub fn touch_project(&self, project_id: &str, now_ms: i64) -> Result<bool, StoreError> {
+        let conn = self.conn.lock();
+        let updated = conn.execute(
+            "UPDATE projects SET last_opened_ms = ?2 WHERE id = ?1",
+            params![project_id, now_ms],
+        )?;
+        Ok(updated > 0)
+    }
+
+    pub fn remove_project(&self, project_id: &str) -> Result<bool, StoreError> {
+        let conn = self.conn.lock();
+        conn.execute(
+            "DELETE FROM worktree_meta WHERE project_id = ?1",
+            params![project_id],
+        )?;
+        let deleted = conn.execute("DELETE FROM projects WHERE id = ?1", params![project_id])?;
+        Ok(deleted > 0)
+    }
+
+    pub fn ensure_worktree_meta(
+        &self,
+        project_id: &str,
+        default_label: &str,
+        path: &str,
+        now_ms: i64,
+    ) -> Result<WorktreeMetaRecord, StoreError> {
+        let conn = self.conn.lock();
+        let new_id = Uuid::new_v4().to_string();
+        conn.execute(
+            "INSERT INTO worktree_meta (id, project_id, label, path, last_opened_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(path) DO UPDATE SET
+               project_id = excluded.project_id,
+               last_opened_ms = excluded.last_opened_ms",
+            params![new_id, project_id, default_label, path, now_ms],
+        )?;
+        let rec = conn.query_row(
+            "SELECT id, project_id, label, path, last_opened_ms
+             FROM worktree_meta WHERE path = ?1",
+            params![path],
+            |row| {
+                Ok(WorktreeMetaRecord {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    label: row.get(2)?,
+                    path: row.get(3)?,
+                    last_opened_ms: row.get(4)?,
+                })
+            },
+        )?;
+        Ok(rec)
+    }
+
+    pub fn get_worktree_meta(
+        &self,
+        worktree_id: &str,
+    ) -> Result<Option<WorktreeMetaRecord>, StoreError> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT id, project_id, label, path, last_opened_ms
+             FROM worktree_meta WHERE id = ?1",
+            params![worktree_id],
+            |row| {
+                Ok(WorktreeMetaRecord {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    label: row.get(2)?,
+                    path: row.get(3)?,
+                    last_opened_ms: row.get(4)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    pub fn rename_worktree_label(
+        &self,
+        worktree_id: &str,
+        label: &str,
+    ) -> Result<bool, StoreError> {
+        let conn = self.conn.lock();
+        let updated = conn.execute(
+            "UPDATE worktree_meta SET label = ?2 WHERE id = ?1",
+            params![worktree_id, label],
+        )?;
+        Ok(updated > 0)
+    }
+
+    pub fn delete_worktree_meta(&self, worktree_id: &str) -> Result<bool, StoreError> {
+        let conn = self.conn.lock();
+        let deleted = conn.execute(
+            "DELETE FROM worktree_meta WHERE id = ?1",
+            params![worktree_id],
+        )?;
+        Ok(deleted > 0)
+    }
 }
 
 #[cfg(test)]
@@ -122,5 +337,47 @@ mod tests {
             .pragma_query_value(None, "journal_mode", |row| row.get(0))
             .expect("query journal mode");
         assert_eq!(mode.to_lowercase(), "wal");
+    }
+
+    #[test]
+    fn persists_recent_first_projects_and_worktree_labels() {
+        let store = StateStore::open_in_memory().expect("in-memory store");
+        let p1 = store
+            .upsert_project("alpha", "/repos/alpha", 100)
+            .expect("p1");
+        let p2 = store
+            .upsert_project("beta", "/repos/beta", 200)
+            .expect("p2");
+
+        let ordered = store.list_projects().expect("list projects");
+        assert_eq!(ordered[0].id, p2.id);
+        assert_eq!(ordered[1].id, p1.id);
+
+        // Re-opening alpha bumps it to first.
+        let p1_again = store
+            .upsert_project("alpha", "/repos/alpha", 300)
+            .expect("reopen p1");
+        assert_eq!(p1_again.id, p1.id);
+        let ordered = store.list_projects().expect("list projects again");
+        assert_eq!(ordered[0].id, p1.id);
+
+        // Worktree custom label persists across metadata refresh calls.
+        let wt = store
+            .ensure_worktree_meta(&p1.id, "feat/one", "/wt/feat-one", 300)
+            .expect("wt meta");
+        assert!(store
+            .rename_worktree_label(&wt.id, "Agent Fix")
+            .expect("rename"));
+        let refreshed = store
+            .ensure_worktree_meta(&p1.id, "ignored-default", "/wt/feat-one", 400)
+            .expect("refresh wt meta");
+        assert_eq!(refreshed.id, wt.id);
+        assert_eq!(refreshed.label, "Agent Fix");
+
+        assert!(store.remove_project(&p1.id).expect("remove project"));
+        assert!(store
+            .get_worktree_meta(&wt.id)
+            .expect("meta gone")
+            .is_none());
     }
 }

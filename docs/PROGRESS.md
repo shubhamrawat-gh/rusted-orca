@@ -43,3 +43,22 @@
   - `pnpm --dir ui check && pnpm --dir ui build`: passed (`svelte-check`: `0 errors and 0 warnings`; `vite build`: `64.34 kB` app JS + `481.81 kB` split `xterm` chunk + `15.21 kB` CSS in `1.12 s`, `0` warnings).
   - `bash scripts/check-rebrand.sh` (via Git Bash): passed (`OK: rebrand check passed (0 matches).`).
   - `cargo-tauri build --no-bundle` (release LTO binary) + standalone launch check: `target/release/keel-app.exe` = `8,259,584` bytes (`7.88 MB`), window handle ready in `863 ms`, Rust host RSS `42.4 MB` (`44,457,984` bytes), WebView2 `98.7 MB`, ConPTY `conhost.exe` (`8.52 MB`) + `powershell.exe` (`71.31 MB`) spawned automatically.
+
+## Milestone M2 — Projects & Worktrees
+
+- **`rust-anything` ports #2 & #3 (`worktree_parser`, `branch_ref_label`):**
+  - Bridged `git-worktree-porcelain-parser.ts` (with `git-cquoted-path.ts`) using `--kind wasm`: recorded `231` inputs (`98%` line coverage), fixed JS `null` vs `$undefined` distinction cleanly, passed `rust-anything diff` (`231/231 exact`) and `rust-anything gate` (`0` warnings, `0` unsafe code).
+  - Bridged `branch-ref-label.ts` (`--keep branchRefLabels` for Map Wire marker): recorded `444` cases (`branchRefLabel`: `226`, `probedDefaultBranchRef`: `218`), passed `rust-anything diff` (`444/444 exact`) and `rust-anything gate`.
+  - Archived recorded `.jsonl` fixtures in `tests/fixtures/recorded/worktree_parser/cases.jsonl` and `tests/fixtures/recorded/branch_label/cases.jsonl` replayed by `engine-git` tests; updated `docs/PORTED_UNITS.md`.
+- **Persistence, Git Engine & Isolation (`engine-store`, `engine-git`, `engine-pty`, `engine-core`, `keel-app`):**
+  - Added thread-safe WAL SQLite `StateStore` (`crates/engine-store/src/lib.rs`) persisting recent-first projects (`last_opened_ms DESC`), persistent custom worktree labels (`worktree_meta`), and cascading project metadata removal without touching repositories on disk.
+  - Built real Git CLI worktree engine (`crates/engine-git/src/lib.rs`, `naming.rs`, `worktree_parser.rs`) with argument arrays only, `GIT_OPTIONAL_LOCKS=0` & `GIT_TERMINAL_PROMPT=0`, Windows `CREATE_NO_WINDOW` flag to eliminate console window flashes, Windows `\\?\` normalization, Windows reserved device-name escaping (`CON`, `NUL`, `COM1..9`, `LPT1..9`) with `proptest` fuzzing, repo validation, dirty/ahead/behind parsing (`--porcelain=v2 -z --branch`), linked worktree creation (`worktree add -b`), main-worktree & uncommitted-changes safety gates on removal.
+  - Wired `PtyManager::close_sessions_for_worktree` cleanly before worktree deletion (eliminating Windows directory lock errors), automatic worktree-isolated terminal `cwd` resolution, `RpcRequest::{WorktreeList, WorktreeCreate, WorktreeDelete}` in `Engine::handle_rpc`, and `tauri-plugin-dialog` native folder picker + CRUD commands in `crates/app/src/main.rs`.
+- **Frontend (`ui/src/App.svelte`, `ui/src/lib/types.ts`):**
+  - Added recent-first project switcher (OS folder picker + manual path input + remove), per-project worktree list with live dirty/changed/ahead/behind badges, active terminal count badges, isolated per-worktree tab scoping, Create Worktree modal (new branch + base branch selector + label), inline rename, and force-delete confirmation dialog for dirty worktrees.
+- **Verification commands and observed results:**
+  - `pnpm --dir ui check && pnpm --dir ui build`: passed (`svelte-check`: `0 errors and 0 warnings`; `vite build`: `76.23 kB` app JS + `481.81 kB` split `xterm` chunk + `18.91 kB` CSS in `1.22 s`, `0` warnings).
+  - `cargo fmt --all -- --check`: passed (`exit 0`).
+  - `cargo +stable-x86_64-pc-windows-gnu clippy --workspace --all-targets -- -D warnings`: passed (`0` warnings/errors).
+  - `cargo +stable-x86_64-pc-windows-gnu test --workspace`: passed (`22` tests passed across crates: `cli` `1`, `engine_agents` `2`, `engine_core` `3` incl. full isolated project/worktree/terminal lifecycle, `engine_git` `6` incl. `231` worktree parser cases + `226` branch label cases + `proptest` naming + real Git temp repo tests, `engine_ipc` `1`, `engine_protocol` `1`, `engine_pty` `6`, `engine_store` `2`).
+  - `bash scripts/check-rebrand.sh` (via Git Bash): passed (`OK: rebrand check passed (0 matches).`).

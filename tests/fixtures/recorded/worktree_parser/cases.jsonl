@@ -1,0 +1,231 @@
+{"fn":"parseWorktreeList","args":[".leading",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a..b",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["﻿bom",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["line1\nline2emoji 👍🏽 mix",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["line1\nline2",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["trailing.",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["hello worlda.b.c",["a",1]],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["line1\nline2:",0],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["日本語のテキスト",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["x","x"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["abc",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a😀b😀c./x/**/*.json",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["😀",["a",1]],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":[".leading"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["hello",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["İstanbul",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["﻿bom",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a.b.c",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["  padded  ",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":[".leading",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["atab\tseparated",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["{name} has {count} items",0],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["  padded  ",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["src/a/b.ts",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["src/a/b.ts",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["é"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["straße",{"a":{"b":"c"}}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["Hello World"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["é",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["./x/**/*.json",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["abc",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a😀b😀c.leading",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ünïcödé",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":[".leading  padded  ",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["é",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["abc",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["日本語のテキスト./x/**/*.json",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["hello world",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ns:key.path",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["Hello World",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["日本語のテキスト",null],"error":"Cannot read properties of null (reading 'nulDelimited')","error_type":"TypeError","post":true}
+{"fn":"parseWorktreeList","args":["hello world",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["line1\nline2",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["😀key_name-1",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["  padded  a.b.c",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["﻿bom",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["emoji 👍🏽 mix"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["emoji 👍🏽 mix",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["  padded  "],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ΣΊΣΥΦΟΣstraße",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["key_name-1",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["tab\tseparated",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["key_name-1:",["a",1]],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["Hello World",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ΣΊΣΥΦΟΣ",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["abc  padded  ",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["Hello World",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ünïcödéabc",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a:b:c",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["key_name-1",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["😀",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ns:key.path",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["trailing.",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["Hello Worlda:b:c",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["  padded  ","ed"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["hello",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":[":",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a.b.c",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["é",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["line1\nline2",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["emoji 👍🏽 mix",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a..b",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["hello worldstraße",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["key_name-1",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ab",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["trailing."],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["",["a",1]],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["hello",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a😀b😀c",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":[".leading  padded  ",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":[":",["a",1]],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["hello world",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["HELLO",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["HELLOsrc/a/b.ts",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["trailing.",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a.b.c",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["./x/**/*.json",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["straße",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["line1\nline2",true],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["😀emoji 👍🏽 mix",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["abc",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["src/a/b.ts"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ns:key.path"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a😀b😀c",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["﻿bom",null],"error":"Cannot read properties of null (reading 'nulDelimited')","error_type":"TypeError","post":true}
+{"fn":"parseWorktreeList","args":["ΣΊΣΥΦΟΣ"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":[".leading",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["abca.b.c",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["😀",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["HELLO",[]],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a😀b😀ctrailing.",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a😀b😀csrc/a/b.ts",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a:b:c",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ΣΊΣΥΦΟΣhello world",[]],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a😀b😀c",["a",1]],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a.b.ca.b.c",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["﻿bom",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["straße",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["line1\nline2hello",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["line1\nline2",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a😀b😀c",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["😀",null],"error":"Cannot read properties of null (reading 'nulDelimited')","error_type":"TypeError","post":true}
+{"fn":"parseWorktreeList","args":["emoji 👍🏽 mix",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a.b.ctab\tseparated"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["trailing.",["a",1]],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["",{"a":{"b":"c"}}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ünïcödé",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["{name} has {count} items",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["key_name-1",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a:b:ckey_name-1",null],"error":"Cannot read properties of null (reading 'nulDelimited')","error_type":"TypeError","post":true}
+{"fn":"parseWorktreeList","args":["tab\tseparated",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["line1\nline2.leading",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["😀",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ab",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["emoji 👍🏽 mixa😀b😀c",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a:b:cİstanbul"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["src/a/b.ts","x"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["line1\nline2a..b"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["  padded  ",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["trailing.emoji 👍🏽 mix",0],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["src/a/b.tsHello World",["a",1]],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["  padded  ",0],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["hello",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a.b.c",{"a":"b"}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":[":",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ns:key.path",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a😀b😀c﻿bom",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["tab\tseparated",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["İstanbulHello World",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ünïcödé"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["tab\tseparated","x"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["key_name-1ΣΊΣΥΦΟΣ",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["😀trailing.",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a😀b😀c",0],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ns:key.path",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["line1\nline2"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["aemoji 👍🏽 mix",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ab:",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":[":"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["﻿bomkey_name-1",null],"error":"Cannot read properties of null (reading 'nulDelimited')","error_type":"TypeError","post":true}
+{"fn":"parseWorktreeList","args":["ΣΊΣΥΦΟΣ",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a.b.cé",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["line1\nline2.leading",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["HELLOünïcödé",true],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a..b﻿bom",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["key_name-1Hello World",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["hello",0],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["src/a/b.ts",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["straße",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["HELLO"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["tab\tseparatedİstanbul",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ΣΊΣΥΦΟΣ",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["é",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["  padded  ΣΊΣΥΦΟΣ",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ab"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["İstanbulhello",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["abc"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a😀b😀c"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["hello world",{"a":"b"}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["hello"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["hello world",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["日本語のテキスト😀",[]],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":[":",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["tab\tseparatedünïcödé",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["key_name-1a.b.c",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["./x/**/*.json",{"a":"b"}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["HELLO",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["😀"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a😀b😀c",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["İstanbul",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":[":",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ΣΊΣΥΦΟΣ",{}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":[":key_name-1",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["{name} has {count} itemsline1\nline2",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["é",true],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a..b",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["emoji 👍🏽 mixa.b.c",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["HELLOHELLO",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["./x/**/*.json"],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ΣΊΣΥΦΟΣa.b.c",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a..bstraße",{"nulDelimited":false}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ünïcödé",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["héllo wörld",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["👍🏽 thumbs",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["日本語",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["İstanbul",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ılık ırmak",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["👨‍👩‍👧 family",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a b",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a😀b",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a²b x½ y①",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["aⅠb Ⅻ",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a𐐀b 𝐀bc",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["कि ٣٤",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["Iı İi",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["K K k",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ſ s S",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["x‍y 👨‍👩‍👧",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["a b c　d",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["١٢٣ ٤٥",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["𝟘𝟙 ²³",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["snake_case foo-bar o'neil",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ǅungla Ǆ",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["one\r\ntwo threefour",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["café café",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["ΣΑΣ σας ς",{"$undefined":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["worktree /repo\u0000HEAD 1234567890abcdef\u0000branch refs/heads/main\u0000\u0000worktree /repo/.wt/feat\u0000HEAD fedcba0987654321\u0000branch refs/heads/feat/one\u0000locked reason with spaces\u0000\u0000",{"nulDelimited":true}],"ok":[{"path":"/repo","head":"1234567890abcdef","branch":"refs/heads/main","isBare":false,"isMainWorktree":true},{"path":"/repo/.wt/feat","head":"fedcba0987654321","branch":"refs/heads/feat/one","isBare":false,"locked":true,"lockReason":"reason with spaces","isMainWorktree":false}],"post":true}
+{"fn":"parseWorktreeList","args":["worktree /bare.git\nbare\n\nworktree /wt/prunable\nHEAD abc\ndetached\nprunable \"gitdir file \\\"gone\\\" \\303\\251\"\nlocked\n",{}],"ok":[{"path":"/bare.git","head":"","branch":"","isBare":true,"isMainWorktree":true},{"path":"/wt/prunable","head":"abc","branch":"","isBare":false,"locked":true,"prunable":true,"prunableReason":"gitdir file \"gone\" é","isMainWorktree":false}],"post":true}
+{"fn":"parseWorktreeList","args":["worktree C:/Users/dev/repo\r\nHEAD abc123\r\nbranch refs/heads/main\r\nsparse\r\n\r\nworktree C:/Users/dev/wt\r\nHEAD def456\r\ndetached\r\n",{}],"ok":[{"path":"C:/Users/dev/repo","head":"abc123","branch":"refs/heads/main","isBare":false,"isSparse":true,"isMainWorktree":true},{"path":"C:/Users/dev/wt","head":"def456","branch":"","isBare":false,"isMainWorktree":false}],"post":true}
+{"fn":"parseWorktreeList","args":["",{"nulDelimited":true}],"ok":[],"post":true}
+{"fn":"parseWorktreeList","args":["worktree /wt/esc\nHEAD 111\nprunable \"a\\a\\b\\f\\n\\r\\t\\v\\z\\\\\"\nlocked reason\n",{}],"ok":[{"path":"/wt/esc","head":"111","branch":"","isBare":false,"locked":true,"lockReason":"reason","prunable":true,"prunableReason":"a\u0007\b\f\n\r\t\u000bz\\","isMainWorktree":true}],"post":true}
+{"fn":"parseWorktreeList","args":["worktree /wt/trailing\u0000HEAD 222",{"nulDelimited":true}],"ok":[{"path":"/wt/trailing","head":"222","branch":"","isBare":false,"isMainWorktree":true}],"post":true}

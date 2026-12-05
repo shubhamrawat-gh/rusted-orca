@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use engine_core::Engine;
 use engine_protocol::{
-    EngineEvent, ResourceHudSnapshot, ShellOption, TerminalSessionInfo, PROTOCOL_VERSION,
+    EngineEvent, ProjectInfo, ResourceHudSnapshot, ShellOption, TerminalSessionInfo, WorktreeInfo,
+    PROTOCOL_VERSION,
 };
 use engine_store::{app_config_dir, load_or_create_config, AppConfig};
 use mimalloc::MiMalloc;
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use tauri::async_runtime::JoinHandle;
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{Emitter, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 use tracing::{error, info};
 
 #[global_allocator]
@@ -34,6 +36,8 @@ struct BootstrapPayload {
     theme: String,
     hud: ResourceHudSnapshot,
     shells: Vec<ShellOption>,
+    projects: Vec<ProjectInfo>,
+    worktrees: Vec<WorktreeInfo>,
     sessions: Vec<TerminalSessionInfo>,
 }
 
@@ -55,9 +59,13 @@ fn get_bootstrap(state: State<'_, AppState>) -> BootstrapPayload {
         engine_store::ThemeMode::Light => "light",
     };
     let shells = state.engine.list_shells();
+    let projects = state.engine.list_projects().unwrap_or_default();
+    let worktrees = state.engine.list_worktrees(None).unwrap_or_default();
     let sessions = state.engine.list_terminals(None);
     info!(
         shell_count = shells.len(),
+        project_count = projects.len(),
+        worktree_count = worktrees.len(),
         session_count = sessions.len(),
         "bootstrap requested"
     );
@@ -67,6 +75,8 @@ fn get_bootstrap(state: State<'_, AppState>) -> BootstrapPayload {
         theme: theme.to_string(),
         hud: state.engine.hud_snapshot(),
         shells,
+        projects,
+        worktrees,
         sessions,
     }
 }
@@ -74,6 +84,135 @@ fn get_bootstrap(state: State<'_, AppState>) -> BootstrapPayload {
 #[tauri::command]
 fn get_hud_snapshot(state: State<'_, AppState>) -> ResourceHudSnapshot {
     state.engine.hud_snapshot()
+}
+
+#[tauri::command]
+async fn pick_project_folder(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<Option<String>, String> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("Select Git Repository")
+        .set_parent(&window)
+        .pick_folder(move |folder| {
+            let path_str = folder
+                .and_then(|fp| fp.into_path().ok())
+                .map(|p| p.to_string_lossy().into_owned());
+            let _ = tx.send(path_str);
+        });
+    rx.await.map_err(|_| "folder picker closed".to_string())
+}
+
+#[tauri::command]
+fn add_project(state: State<'_, AppState>, path: String) -> Result<ProjectInfo, String> {
+    let trimmed = path.trim();
+    if trimmed.is_empty() {
+        return Err("repository path cannot be empty".into());
+    }
+    state
+        .engine
+        .add_project(PathBuf::from(trimmed))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_projects(state: State<'_, AppState>) -> Result<Vec<ProjectInfo>, String> {
+    state.engine.list_projects().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn touch_project(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> Result<Vec<ProjectInfo>, String> {
+    state
+        .engine
+        .touch_project(&project_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn remove_project(state: State<'_, AppState>, project_id: String) -> Result<(), String> {
+    state
+        .engine
+        .remove_project(&project_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_worktrees(
+    state: State<'_, AppState>,
+    project_id: Option<String>,
+) -> Result<Vec<WorktreeInfo>, String> {
+    state
+        .engine
+        .list_worktrees(project_id.as_deref())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_project_branches(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> Result<Vec<String>, String> {
+    state
+        .engine
+        .list_project_branches(&project_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_worktree(
+    state: State<'_, AppState>,
+    project_id: String,
+    branch: String,
+    base_ref: Option<String>,
+    label: Option<String>,
+) -> Result<WorktreeInfo, String> {
+    state
+        .engine
+        .create_worktree(&project_id, &branch, base_ref, label)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn rename_worktree(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    label: String,
+) -> Result<WorktreeInfo, String> {
+    state
+        .engine
+        .rename_worktree(&worktree_id, &label)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn refresh_worktree(
+    state: State<'_, AppState>,
+    worktree_id: String,
+) -> Result<WorktreeInfo, String> {
+    state
+        .engine
+        .refresh_worktree_status(&worktree_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_worktree(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    force: bool,
+) -> Result<(), String> {
+    if let Err(err) = state.engine.delete_worktree(&worktree_id, force) {
+        if let Some(count) = err.dirty_worktree_changes() {
+            return Err(format!("DIRTY_WORKTREE:{count}:{err}"));
+        }
+        return Err(err.to_string());
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -104,7 +243,7 @@ fn create_terminal(
         args.title,
     ) {
         Ok(info) => {
-            info!(session_id = %info.id, shell = %info.shell, "created terminal session");
+            info!(session_id = %info.id, shell = %info.shell, worktree_id = %info.worktree_id, "created terminal session");
             Ok(info)
         }
         Err(err) => {
@@ -269,6 +408,7 @@ fn main() {
     let event_engine = engine.clone();
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             engine,
             attach_tasks: Mutex::new(HashMap::new()),
@@ -280,6 +420,17 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             get_bootstrap,
             get_hud_snapshot,
+            pick_project_folder,
+            add_project,
+            list_projects,
+            touch_project,
+            remove_project,
+            list_worktrees,
+            list_project_branches,
+            create_worktree,
+            rename_worktree,
+            refresh_worktree,
+            delete_worktree,
             list_shells,
             list_terminals,
             create_terminal,
