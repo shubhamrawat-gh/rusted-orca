@@ -8,6 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+dirs.workspace = true
 engine-agents = { path = "../engine-agents" }
 engine-git = { path = "../engine-git" }
 engine-protocol = { path = "../engine-protocol" }

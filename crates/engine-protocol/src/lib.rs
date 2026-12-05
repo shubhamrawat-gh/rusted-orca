@@ -68,6 +68,16 @@ pub struct TerminalSessionInfo {
     pub agent_status: AgentStatus,
 }
 
+/// A selectable host shell profile detected on the machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShellOption {
+    pub id: String,
+    pub label: String,
+    pub program: String,
+    pub args: Vec<String>,
+    pub is_default: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResourceHudSnapshot {
     pub process_rss_bytes: u64,

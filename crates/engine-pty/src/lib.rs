@@ -1,8 +1,14 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod session;
+pub mod shells;
+
 use std::collections::VecDeque;
 
 use thiserror::Error;
+
+pub use session::{AttachedStream, PtyEvent, PtyManager, SpawnSessionConfig};
+pub use shells::{detect_shells, resolve_shell};
 
 #[derive(Debug, Error)]
 pub enum PtyError {

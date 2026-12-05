@@ -3,7 +3,7 @@
 ## 1. Application Identity and Complete Rebranding (`Keel` / `keel`)
 
 - **Context:** The Phase 1 specification requires choosing `{{APP_NAME}}` and `{{APP_SLUG}}` for the display name, CLI binary, config directory, bundle identifier, and environment-variable prefix, while strictly forbidding any occurrences of the reference product name outside `reference/` and `THIRD_PARTY_NOTICES.md`. Meanwhile, the GitHub repository slug was chosen separately by the user.
-- **Choice:** Name the product **Keel** (`APP_NAME = "Keel"`, `APP_SLUG = "keel"`, bundle ID `dev.keel.app`, CLI binary `keel`, config directory `keel`, env prefix `KEEL_`). Keep `THIRD_PARTY_NOTICES.md` for MIT attribution and exclude `reference/` and `THIRD_PARTY_NOTICES.md` in `scripts/check-rebrand.sh`.
+- **Choice:** Name the product **Keel** (`APP_NAME = "Keel"`, `APP_SLUG = "keel"`, bundle ID `dev.keel.desktop` to avoid macOS `.app` suffix conflict, CLI binary `keel`, config directory `keel`, env prefix `KEEL_`). Keep `THIRD_PARTY_NOTICES.md` for MIT attribution and exclude `reference/` and `THIRD_PARTY_NOTICES.md` in `scripts/check-rebrand.sh`.
 - **Why:** `keel` is concise (4 characters) for frequent CLI invocation (`keel worktree list`, `keel term read`, `keel status`), does not collide with standard Windows/Unix system binaries, conveys a structural Rust-backbone identity matching parallel worktrees, and satisfies the zero-match rebrand check across all product source and documentation files.
 - **Trade-off:** The GitHub remote slug differs from the internal brand (`Keel`/`keel`), so in-repo documentation uses relative paths and the `Keel` brand name to keep the zero-match rebrand check green.
 
@@ -41,3 +41,10 @@
 - **Choice:** Use newline-delimited JSON-RPC 2.0 frames over a user-scoped Unix domain socket (`$XDG_RUNTIME_DIR/keel.sock` or `$TMPDIR/keel-$UID.sock`) on Unix and a user-scoped Windows named pipe (`\\.\pipe\keel-<user-hash>`) on Windows, carrying versioned `engine-protocol` v1 messages.
 - **Why:** Zero TCP port conflicts, OS-enforced local-user isolation, zero runtime network sockets, and trivial framing for both short unary RPCs and CLI streaming commands.
 - **Trade-off:** Requires the desktop app (engine host) to be running for live workspace/terminal RPCs; `keel status` cleanly reports when no running instance socket is reachable.
+
+## 7. `rust-anything` Pure-Logic Porting via `--kind wasm` on GNU Hosts
+
+- **Context:** On Windows machines with GNU host toolchain (`stable-x86_64-pc-windows-gnu`) and without MSVC `link.exe`, `rust-anything bridge --kind napi` fails during linking because `napi-rs` expects `libnode.dll` on Windows GNU targets. Meanwhile, `rust-anything bridge --kind wasm` targets `wasm32-unknown-unknown` via `rust-lld` while running build scripts on the configured host toolchain.
+- **Choice:** Execute `rust-anything` record/port/build/diff/gate for pure TypeScript logic units using `--kind wasm` (with `RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu` locally when MSVC is unavailable), archive the recorded `.jsonl` cases under `tests/fixtures/recorded/<unit>/cases.jsonl`, and integrate the gated pure-Rust implementation directly into the corresponding workspace crate (`engine-agents`, `engine-git`, `engine-core`) with full recorded regression tests.
+- **Why:** Achieves 100% behavioral verification and passing `rust-anything gate` across all recorded cases and line coverage without requiring MSVC or altering `reference/`.
+- **Trade-off:** `--kind wasm` skips napi held-out fuzz checks in `rust-anything gate`, so we supplement recorded fixtures with explicit curated edge-case `--inputs` and `proptest` property tests in the workspace crate.

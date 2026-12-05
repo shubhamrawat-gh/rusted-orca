@@ -1,7 +1,10 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod shell_args;
+
 use engine_protocol::AgentStatus;
 use serde::{Deserialize, Serialize};
+pub use shell_args::parse_shell_args;
 use thiserror::Error;
 
 #[derive(Debug, Error)]

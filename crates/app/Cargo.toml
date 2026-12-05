@@ -16,6 +16,7 @@ engine-ipc = { path = "../../crates/engine-ipc" }
 engine-protocol = { path = "../../crates/engine-protocol" }
 engine-store = { path = "../../crates/engine-store" }
 mimalloc.workspace = true
+parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = ["tray-icon"] }
