@@ -42,6 +42,7 @@ pub struct AgentStatusTracker {
     done_patterns: Vec<Regex>,
     text_tail: String,
     raw_tail: String,
+    scratch_visible: String,
 }
 
 impl AgentStatusTracker {
@@ -73,6 +74,7 @@ impl AgentStatusTracker {
             done_patterns: done,
             text_tail: String::new(),
             raw_tail: String::new(),
+            scratch_visible: String::new(),
         })
     }
 
@@ -103,86 +105,105 @@ impl AgentStatusTracker {
         if chunk.is_empty() || self.status == AgentStatus::Exited {
             return None;
         }
-        let text = String::from_utf8_lossy(chunk);
-        self.raw_tail.push_str(&text);
-        if self.raw_tail.len() > 8192 {
-            let cut = self.raw_tail.len() - 4096;
-            let safe = ceil_char_boundary(&self.raw_tail, cut);
-            self.raw_tail.drain(..safe);
+
+        let has_esc = chunk.contains(&0x1b);
+        let has_bel = chunk.contains(&0x07);
+        let needs_text_scan = self.is_agent_session
+            || !self.working_patterns.is_empty()
+            || !self.needs_input_patterns.is_empty()
+            || !self.done_patterns.is_empty();
+
+        // Plain non-agent shells with zero configured patterns only respond to OSC/BEL sequences.
+        if !has_esc && self.raw_tail.is_empty() && !has_bel && !needs_text_scan {
+            return None;
         }
 
+        let text = String::from_utf8_lossy(chunk);
         let previous = self.status;
         let mut next_status: Option<AgentStatus> = None;
         let mut notification_body: Option<String> = None;
 
-        // 1. Explicit OSC 9 / 777 desktop notification signals carry highest authority.
-        for note in extract_osc_notifications(&self.raw_tail) {
-            let combined = if note.title.is_empty() {
-                note.body.clone()
-            } else {
-                format!("{}: {}", note.title, note.body)
-            };
-            notification_body = Some(combined.clone());
-            if contains_permission_keyword(&combined) {
-                next_status = Some(AgentStatus::NeedsInput);
-            } else if !combined.trim().is_empty() {
-                next_status = Some(AgentStatus::Done);
+        if has_esc || !self.raw_tail.is_empty() {
+            self.raw_tail.push_str(&text);
+            if self.raw_tail.len() > 8192 {
+                let cut = self.raw_tail.len() - 4096;
+                let safe = ceil_char_boundary(&self.raw_tail, cut);
+                self.raw_tail.drain(..safe);
             }
-        }
 
-        // 2. OSC 0/1/2 title signals (spinners, Gemini glyphs, Claude ready glyph, keywords).
-        for title in extract_all_osc_titles(&self.raw_tail) {
-            self.last_title = title.clone();
-            if let Some(title_state) = classify_agent_title(&title, self.status) {
-                next_status = Some(title_state);
+            // 1. Explicit OSC 9 / 777 desktop notification signals carry highest authority.
+            for note in extract_osc_notifications(&self.raw_tail) {
+                let combined = if note.title.is_empty() {
+                    note.body.clone()
+                } else {
+                    format!("{}: {}", note.title, note.body)
+                };
+                notification_body = Some(combined.clone());
+                if contains_permission_keyword(&combined) {
+                    next_status = Some(AgentStatus::NeedsInput);
+                } else if !combined.trim().is_empty() {
+                    next_status = Some(AgentStatus::Done);
+                }
+            }
+
+            // 2. OSC 0/1/2 title signals (spinners, Gemini glyphs, Claude ready glyph, keywords).
+            for title in extract_all_osc_titles(&self.raw_tail) {
+                self.last_title = title.clone();
+                if let Some(title_state) = classify_agent_title(&title, self.status) {
+                    next_status = Some(title_state);
+                }
+            }
+
+            // Prevent keeping stale complete OSC frames forever across invocations.
+            if let Some(last_esc_close) = self
+                .raw_tail
+                .rfind('\u{0007}')
+                .or_else(|| self.raw_tail.rfind("\u{1b}\\").map(|i| i + 1))
+            {
+                let drain_to = ceil_char_boundary(&self.raw_tail, last_esc_close + 1);
+                self.raw_tail.drain(..drain_to);
             }
         }
 
         // 3. Strip ANSI CSI/OSC escapes to evaluate visible terminal lines against preset regexes.
-        let visible = strip_ansi_visible(&text);
-        let standalone_bell = has_standalone_bell(&text);
-        if !visible.is_empty() {
-            self.text_tail.push_str(&visible);
-            if self.text_tail.len() > TAIL_CAP_BYTES * 2 {
-                let cut = self.text_tail.len() - TAIL_CAP_BYTES;
-                let safe = ceil_char_boundary(&self.text_tail, cut);
-                self.text_tail.drain(..safe);
-            }
-        }
-
-        let recent_window = tail_slice(&self.text_tail, 1024);
-        let recent_lines: Vec<&str> = recent_window.lines().rev().take(6).collect();
-
-        if next_status.is_none() {
-            if (!visible.is_empty()
-                && matches_any(&self.needs_input_patterns, &recent_lines, recent_window))
-                || (standalone_bell && self.status == AgentStatus::Working)
-            {
-                next_status = Some(AgentStatus::NeedsInput);
-            } else if !visible.is_empty()
-                && matches_any(&self.done_patterns, &recent_lines, recent_window)
-            {
-                if self.status == AgentStatus::Working || self.status == AgentStatus::NeedsInput {
-                    next_status = Some(AgentStatus::Done);
+        if needs_text_scan || has_bel {
+            self.scratch_visible.clear();
+            strip_ansi_visible_into(&text, &mut self.scratch_visible);
+            let standalone_bell = has_bel && has_standalone_bell(&text);
+            let has_visible = !self.scratch_visible.is_empty();
+            if has_visible {
+                self.text_tail.push_str(&self.scratch_visible);
+                if self.text_tail.len() > TAIL_CAP_BYTES * 2 {
+                    let cut = self.text_tail.len() - TAIL_CAP_BYTES;
+                    let safe = ceil_char_boundary(&self.text_tail, cut);
+                    self.text_tail.drain(..safe);
                 }
-            } else if (!visible.is_empty()
-                && matches_any(&self.working_patterns, &recent_lines, recent_window))
-                || (self.is_agent_session
-                    && visible.chars().any(|c| !c.is_whitespace())
-                    && self.status == AgentStatus::Idle)
-            {
-                next_status = Some(AgentStatus::Working);
             }
-        }
 
-        // Prevent keeping stale complete OSC frames forever across invocations.
-        if let Some(last_esc_close) = self
-            .raw_tail
-            .rfind('\u{0007}')
-            .or_else(|| self.raw_tail.rfind("\u{1b}\\").map(|i| i + 1))
-        {
-            let drain_to = ceil_char_boundary(&self.raw_tail, last_esc_close + 1);
-            self.raw_tail.drain(..drain_to);
+            if next_status.is_none() {
+                let recent_window = tail_slice(&self.text_tail, 1024);
+                let recent_lines: Vec<&str> = recent_window.lines().rev().take(6).collect();
+                if (has_visible
+                    && matches_any(&self.needs_input_patterns, &recent_lines, recent_window))
+                    || (standalone_bell && self.status == AgentStatus::Working)
+                {
+                    next_status = Some(AgentStatus::NeedsInput);
+                } else if has_visible
+                    && matches_any(&self.done_patterns, &recent_lines, recent_window)
+                {
+                    if self.status == AgentStatus::Working || self.status == AgentStatus::NeedsInput
+                    {
+                        next_status = Some(AgentStatus::Done);
+                    }
+                } else if (has_visible
+                    && matches_any(&self.working_patterns, &recent_lines, recent_window))
+                    || (self.is_agent_session
+                        && self.scratch_visible.chars().any(|c| !c.is_whitespace())
+                        && self.status == AgentStatus::Idle)
+                {
+                    next_status = Some(AgentStatus::Working);
+                }
+            }
         }
 
         let resolved = next_status?;
@@ -323,9 +344,16 @@ fn has_standalone_bell(raw: &str) -> bool {
     false
 }
 
-/// Strips ANSI CSI and OSC sequences from PTY text so regexes see clean rendered lines.
-pub fn strip_ansi_visible(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
+/// Strips ANSI CSI and OSC sequences from PTY text into an existing buffer.
+fn strip_ansi_visible_into(input: &str, out: &mut String) {
+    if !input
+        .bytes()
+        .any(|b| b < 0x20 && b != b'\r' && b != b'\n' && b != b'\t')
+        && !input.as_bytes().contains(&0x7f)
+    {
+        out.push_str(input);
+        return;
+    }
     let mut chars = input.chars().peekable();
     while let Some(ch) = chars.next() {
         if ch == '\u{1b}' {
@@ -359,6 +387,12 @@ pub fn strip_ansi_visible(input: &str) -> String {
             out.push(ch);
         }
     }
+}
+
+/// Strips ANSI CSI and OSC sequences from PTY text so regexes see clean rendered lines.
+pub fn strip_ansi_visible(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    strip_ansi_visible_into(input, &mut out);
     out
 }
 

@@ -1156,23 +1156,31 @@ impl Engine {
     }
 
     pub fn hud_snapshot(&self) -> ResourceHudSnapshot {
-        let mut sys = self.inner.sys.lock();
-        sys.refresh_processes_specifics(
+        let (rss, cpu) = {
+            let mut sys = self.inner.sys.lock();
+            sys.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[self.inner.pid]),
+                true,
+                ProcessRefreshKind::nothing().with_memory().with_cpu(),
+            );
+            sys.process(self.inner.pid)
+                .map(|p| (p.memory(), p.cpu_usage()))
+                .unwrap_or((0, 0.0))
+        };
+
+        // Measure descendant tree memory transiently without computing per-process CPU or
+        // retaining unrelated OS process records inside EngineInner between ticks.
+        let mut tree_sys = System::new();
+        tree_sys.refresh_processes_specifics(
             ProcessesToUpdate::All,
             true,
-            ProcessRefreshKind::nothing().with_memory().with_cpu(),
+            ProcessRefreshKind::nothing().with_memory(),
         );
-        let (rss, cpu) = sys
-            .process(self.inner.pid)
-            .map(|p| (p.memory(), p.cpu_usage()))
-            .unwrap_or((0, 0.0));
-
-        // Sum the entire Keel process tree (Rust host + WebView2 renderers + child terminals).
         let mut tree_pids = std::collections::HashSet::new();
         tree_pids.insert(self.inner.pid);
         let mut frontier = vec![self.inner.pid];
         while let Some(parent) = frontier.pop() {
-            for (&child_pid, proc_info) in sys.processes() {
+            for (&child_pid, proc_info) in tree_sys.processes() {
                 if proc_info.parent() == Some(parent) && tree_pids.insert(child_pid) {
                     frontier.push(child_pid);
                 }
@@ -1180,7 +1188,7 @@ impl Engine {
         }
         let total_tree_rss_bytes: u64 = tree_pids
             .iter()
-            .filter_map(|pid| sys.process(*pid).map(|p| p.memory()))
+            .filter_map(|pid| tree_sys.process(*pid).map(|p| p.memory()))
             .sum();
 
         let sessions = self.inner.pty.list_sessions(None);

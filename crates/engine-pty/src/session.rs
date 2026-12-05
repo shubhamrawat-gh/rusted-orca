@@ -184,7 +184,7 @@ impl OutputShared {
         }
     }
 
-    fn take_flush_action(&self, last_flush: Option<Instant>) -> FlushAction {
+    fn take_flush_action(&self, last_flush: Option<(Instant, bool)>) -> FlushAction {
         let mut guard = self.state.lock();
         if (guard.eof || guard.closed) && guard.staged.is_empty() {
             // Drop the last sender stored in state so attached receivers observe EOF cleanly.
@@ -206,9 +206,17 @@ impl OutputShared {
             return FlushAction::Send { bytes: drained, tx };
         }
 
-        let wait_left = last_flush.and_then(|prev| {
-            PTY_COALESCE_WINDOW.checked_sub(Instant::now().saturating_duration_since(prev))
-        });
+        // Only coalesce when the receiver channel is actively draining or the previous flush
+        // was a multi-kilobyte burst; interactive keystrokes flush immediately without timer lag.
+        let under_burst_or_load = tx.capacity() < PTY_SUBSCRIBER_QUEUE_DEPTH.saturating_sub(2)
+            || last_flush.is_some_and(|(_, was_burst)| was_burst);
+        let wait_left = if under_burst_or_load {
+            last_flush.and_then(|(prev, _)| {
+                PTY_COALESCE_WINDOW.checked_sub(Instant::now().saturating_duration_since(prev))
+            })
+        } else {
+            None
+        };
         if let Some(delay) = wait_left.filter(|d| !d.is_zero() && !guard.eof) {
             return FlushAction::Coalesce(delay);
         }
@@ -246,11 +254,12 @@ impl OutputShared {
 }
 
 async fn run_flush_loop(output: Arc<OutputShared>) {
-    let mut last_flush: Option<Instant> = None;
+    let mut last_flush: Option<(Instant, bool)> = None;
     loop {
         match output.take_flush_action(last_flush) {
             FlushAction::Send { bytes, tx } => {
-                last_flush = Some(Instant::now());
+                let was_burst = bytes.len() >= 4096;
+                last_flush = Some((Instant::now(), was_burst));
                 if tx.send(bytes).await.is_err() {
                     output.clear_if_same_sender(&tx);
                 }

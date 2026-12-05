@@ -145,3 +145,19 @@
   - `pnpm --dir ui check && pnpm --dir ui build`: passed (`svelte-check`: `0 errors and 0 warnings`; `vite build`: `index` `132.60 kB`, lazy `SettingsModal` `5.83 kB`, lazy `CodeEditor` `29.21 kB`, lazy `DiffViewer` `6.11 kB` in `2.88 s`).
   - `cargo +stable-x86_64-pc-windows-gnu build --workspace` + live IPC check: `keel-app.exe` launched (`HasExited=False`, `HWND=1377470`, debug host `RSS=58,159,104` bytes) and `keel.exe status --json` returned live status (`protocol_version=1`, `process_rss_bytes=59,031,552`, `total_tree_rss_bytes=417,615,872`, `session_count=0`).
   - `bash scripts/check-rebrand.sh`: passed (`OK: rebrand check passed (0 matches).`).
+
+## Milestone M7 — Profiling, Engine Hardening, Automated Benchmarks & 8-Terminal Soak
+
+- **Hot-Path Optimizations & Terminal State Evaluation (`engine-pty`, `engine-agents`, `engine-core`):**
+  - Fixed ConPTY interactive output lag in `crates/engine-pty/src/session.rs` (`OutputShared::take_flush_action` skips the `8 ms` / Windows `15.625 ms` coalescing sleep for small uncontended frames while keeping `8 ms` / `64 KiB` coalescing & `512 KiB` backpressure active on bursts).
+  - Added fast paths in `crates/engine-agents/src/status.rs` skipping `raw_tail` / UTF-16 OSC parsing without `ESC`, skipping regex scans on plain shells without configured patterns, and reusing `scratch_visible`.
+  - Optimized `Engine::hud_snapshot` in `crates/engine-core/src/lib.rs` to poll CPU+RSS strictly on `self.inner.pid` and scan child-tree memory transiently without retaining unrelated OS process records.
+  - Evaluated moving terminal grid state to `vte` / `alacritty_terminal` in [`docs/DECISIONS.md`](DECISIONS.md) (#11): retained `xterm.js` + bounded Rust ring buffers because WebView2's multi-process footprint is fixed while hidden sessions cost only `60 KiB` in Rust and `0` DOM/WebGL objects.
+- **Automated Benchmark & Soak Harness (`scripts/bench.ps1`, `scripts/bench.sh`, `crates/engine-core/examples/perf_bench.rs`, `docs/BENCHMARKS.md`):**
+  - Added cross-platform desktop + pure-engine benchmark harnesses and documented all observed Release LTO results vs [`docs/BASELINE.md`](BASELINE.md) in [`docs/BENCHMARKS.md`](BENCHMARKS.md).
+- **Verification commands and observed results:**
+  - `cargo +stable-x86_64-pc-windows-gnu fmt --check` & `clippy --workspace --all-targets -- -D warnings`: passed (`0` warnings/errors).
+  - `cargo +stable-x86_64-pc-windows-gnu test --workspace`: passed (`41` tests passed, `0` failed across all workspace crates).
+  - `cargo +stable-x86_64-pc-windows-gnu build --workspace --release` + `cargo build --release -p engine-core --example perf_bench`: passed (`keel-app.exe` = `12,105,728` B / `11.54 MiB`; `keel.exe` = `1,103,360` B / `1.05 MiB`).
+  - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bench.ps1 -SkipBuild -SoakSecs 10`: passed (`exit 0`); median startup `85 ms` window / `551 ms` IPC; standalone engine `11.53 MiB` idle, `17.41 MiB` (4 terms), `17.65 MiB` (8 terms, `+60.0 KiB`/hidden term); interactive ConPTY echo `p50 = 0.90 ms`, `p95 = 16.42 ms`; 100 MiB ConPTY flood `115.34 MB` drained in `6.72 s` capped at `4.00 MiB` (`4,194,304 B`) with concurrent echo `p95 = 0.89 ms`; `10 s` 8-terminal soak completed `648` writes with `0` exits and `+56 KiB` net engine RSS.
+  - `bash scripts/check-rebrand.sh`: passed (`OK: rebrand check passed (0 matches).`).
