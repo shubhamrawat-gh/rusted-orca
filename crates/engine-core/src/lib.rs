@@ -547,6 +547,18 @@ impl Engine {
         Ok(self.inner.pty.get_info(session_id)?)
     }
 
+    pub fn get_layout(&self, worktree_id: &str) -> Result<Option<String>, EngineError> {
+        Ok(self.inner.store.get_layout(worktree_id)?)
+    }
+
+    pub fn save_layout(&self, worktree_id: &str, layout_json: &str) -> Result<(), EngineError> {
+        Ok(self.inner.store.save_layout(worktree_id, layout_json)?)
+    }
+
+    pub fn list_layouts(&self) -> Result<std::collections::HashMap<String, String>, EngineError> {
+        Ok(self.inner.store.list_layouts()?)
+    }
+
     pub fn hud_snapshot(&self) -> ResourceHudSnapshot {
         let mut sys = self.inner.sys.lock();
         sys.refresh_processes(ProcessesToUpdate::Some(&[self.inner.pid]), true);

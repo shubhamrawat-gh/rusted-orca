@@ -62,3 +62,19 @@
   - `cargo +stable-x86_64-pc-windows-gnu clippy --workspace --all-targets -- -D warnings`: passed (`0` warnings/errors).
   - `cargo +stable-x86_64-pc-windows-gnu test --workspace`: passed (`22` tests passed across crates: `cli` `1`, `engine_agents` `2`, `engine_core` `3` incl. full isolated project/worktree/terminal lifecycle, `engine_git` `6` incl. `231` worktree parser cases + `226` branch label cases + `proptest` naming + real Git temp repo tests, `engine_ipc` `1`, `engine_protocol` `1`, `engine_pty` `6`, `engine_store` `2`).
   - `bash scripts/check-rebrand.sh` (via Git Bash): passed (`OK: rebrand check passed (0 matches).`).
+
+## Milestone M3 — Tabs, Infinite Splits, Drag-Resize, Spatial Navigation & Zoom
+
+- **Layout Persistence (`engine-store`, `engine-core`, `keel-app`):**
+  - Implemented SQLite `save_layout`, `get_layout`, `list_layouts`, and cascading cleanup on project/worktree removal in `StateStore` (`crates/engine-store/src/lib.rs`), exposed via `Engine` (`crates/engine-core/src/lib.rs`) and `BootstrapPayload` + `save_worktree_layout` command (`crates/app/src/main.rs`).
+- **Recursive Split Tree Engine & Spatial Navigation (`ui/src/lib/layout.ts`, `ui/src/lib/SplitTree.svelte`, `ui/src/App.svelte`):**
+  - Built recursive binary split-tree state & operations (`createSinglePaneTab`, `splitPane`, `closePane` collapse-on-close, `clampSplitRatio` `[0.12, 0.88]`, `collectPaneRects`, geometric `findSpatialNeighbor`, and `reconcileLayoutWithSessions` preserving active splits across UI reloads while pruning exited sessions and adopting external sessions).
+  - Implemented recursive `SplitTree.svelte` with `4px` pointer-capture drag dividers (`col-resize` / `row-resize`), automatic `ResizeObserver` -> `FitAddon` -> ConPTY resize propagation, hover/focus pane toolbar (Split Right `◫`, Split Down `⊟`, Zoom `⤢`, Close `×`), pane zoom mode (`Ctrl+Shift+Z`) restricting WebGL rendering strictly to visible panes, and full keyboard bindings (`Ctrl+Shift+T/W/D/E/Z`, `Ctrl+Alt+Arrow*`, `Ctrl+Tab`/`Ctrl+Shift+Tab`).
+  - Added Node unit test suite (`ui/tests/layout.test.ts`) verifying infinite split nesting, spatial neighbor geometry, ratio clamping, collapse-on-close, and reload reconciliation.
+- **Verification commands and observed results:**
+  - `node --test ui/tests/layout.test.ts`: passed (`2` tests passed, `0` failed in `105 ms`).
+  - `pnpm --dir ui check && pnpm --dir ui build`: passed (`svelte-check`: `0 errors and 0 warnings`; `vite build`: `89.40 kB` app JS + `481.81 kB` split `xterm` chunk + `21.32 kB` CSS in `1.17 s`, `0` warnings).
+  - `cargo fmt --all -- --check`: passed (`exit 0`).
+  - `cargo +stable-x86_64-pc-windows-gnu clippy --workspace --all-targets -- -D warnings`: passed (`0` warnings/errors).
+  - `cargo +stable-x86_64-pc-windows-gnu test --workspace`: passed (`22` workspace unit/integration tests passed, `0` failed, incl. SQLite `layouts` round-trip & cascading cleanup).
+  - `bash scripts/check-rebrand.sh` (via Git Bash): passed (`OK: rebrand check passed (0 matches).`).

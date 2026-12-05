@@ -39,6 +39,7 @@ struct BootstrapPayload {
     projects: Vec<ProjectInfo>,
     worktrees: Vec<WorktreeInfo>,
     sessions: Vec<TerminalSessionInfo>,
+    layouts: HashMap<String, String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -62,6 +63,7 @@ fn get_bootstrap(state: State<'_, AppState>) -> BootstrapPayload {
     let projects = state.engine.list_projects().unwrap_or_default();
     let worktrees = state.engine.list_worktrees(None).unwrap_or_default();
     let sessions = state.engine.list_terminals(None);
+    let layouts = state.engine.list_layouts().unwrap_or_default();
     info!(
         shell_count = shells.len(),
         project_count = projects.len(),
@@ -78,6 +80,7 @@ fn get_bootstrap(state: State<'_, AppState>) -> BootstrapPayload {
         projects,
         worktrees,
         sessions,
+        layouts,
     }
 }
 
@@ -358,6 +361,18 @@ fn close_terminal(state: State<'_, AppState>, session_id: String) -> Result<(), 
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn save_worktree_layout(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    layout_json: String,
+) -> Result<(), String> {
+    state
+        .engine
+        .save_layout(&worktree_id, &layout_json)
+        .map_err(|e| e.to_string())
+}
+
 fn load_config_safely() -> AppConfig {
     let Ok(dir) = app_config_dir() else {
         return AppConfig::default();
@@ -439,6 +454,7 @@ fn main() {
             attach_terminal,
             detach_terminal,
             close_terminal,
+            save_worktree_layout,
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {

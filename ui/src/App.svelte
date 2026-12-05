@@ -2,7 +2,23 @@
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-  import TerminalPane from './lib/TerminalPane.svelte';
+  import SplitTree from './lib/SplitTree.svelte';
+  import {
+    closePane,
+    collectPaneRects,
+    collectSessionIds,
+    createSinglePaneTab,
+    findSpatialNeighbor,
+    nextLayoutId,
+    reconcileLayoutWithSessions,
+    splitPane,
+    updateSplitRatio,
+    type NavDirection,
+    type SplitDirection,
+    type SplitNode,
+    type WorkspaceTab,
+    type WorktreeLayout
+  } from './lib/layout';
   import type {
     BootstrapPayload,
     EngineEvent,
@@ -24,8 +40,8 @@
   let activeProjectId = $state<string | null>(null);
   let activeWorktreeId = $state<string | null>(null);
   let sessions = $state<TerminalSessionInfo[]>([]);
-  let activeSessionId = $state<string | null>(null);
-  let activeTabByWorktree = $state<Record<string, string>>({});
+  let layoutsByWorktree = $state<Record<string, WorktreeLayout>>({});
+  let savedLayoutJsonByWorktree: Record<string, string> = {};
 
   let hud = $state<HudSnapshot>({
     process_rss_bytes: 0,
@@ -36,37 +52,50 @@
   let engineOnline = $state(false);
   let lastError = $state<string | null>(null);
 
-  // Add project by path fallback dialog
+  // Modals and inline editing states
   let showPathDialog = $state(false);
   let manualRepoPath = $state('');
-
-  // Create worktree modal state
   let showCreateWt = $state(false);
   let newWtBranch = $state('');
   let newWtBase = $state('');
   let newWtLabel = $state('');
   let projectBranches = $state<string[]>([]);
   let creatingWt = $state(false);
-
-  // Inline rename state
   let renamingWtId = $state<string | null>(null);
   let renameDraft = $state('');
-
-  // Safe delete confirmation modal for dirty worktrees
   let pendingForceDeleteWt = $state<{ worktree: WorktreeInfo; changedCount: number } | null>(null);
+
+  let layoutSaveTimers = new Map<string, number>();
 
   const visibleWorktrees = $derived(
     activeProjectId ? worktrees.filter((w) => w.project_id === activeProjectId) : []
   );
   const currentWorktreeKey = $derived(activeWorktreeId ?? 'default');
-  const visibleSessions = $derived(
-    sessions.filter((s) => s.worktree_id === currentWorktreeKey)
-  );
-  const activeSession = $derived(
-    visibleSessions.find((s) => s.id === activeSessionId) ?? visibleSessions[0] ?? null
-  );
   const activeWorktree = $derived(
     worktrees.find((w) => w.id === activeWorktreeId) ?? null
+  );
+  const sessionsById = $derived(new Map(sessions.map((s) => [s.id, s])));
+  const activeLayout = $derived<WorktreeLayout>(
+    layoutsByWorktree[currentWorktreeKey] ?? { tabs: [], activeTabId: null, zoomedPaneId: null }
+  );
+  const activeTab = $derived<WorkspaceTab | null>(
+    activeLayout.tabs.find((t) => t.id === activeLayout.activeTabId) ??
+      activeLayout.tabs[0] ??
+      null
+  );
+  const effectiveRenderNode = $derived<SplitNode | null>(
+    (() => {
+      if (!activeTab) return null;
+      if (activeLayout.zoomedPaneId) {
+        const zoomed = collectPaneRects(activeTab.root).find(
+          (l) => l.paneId === activeLayout.zoomedPaneId
+        );
+        if (zoomed) {
+          return { kind: 'leaf', paneId: zoomed.paneId, sessionId: zoomed.sessionId };
+        }
+      }
+      return activeTab.root;
+    })()
   );
 
   function formatMb(bytes: number): string {
@@ -76,6 +105,43 @@
   function toggleTheme(): void {
     theme = theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = theme;
+  }
+
+  function schedulePersistLayout(wtKey: string, layout: WorktreeLayout, immediate = false): void {
+    const json = JSON.stringify(layout);
+    savedLayoutJsonByWorktree[wtKey] = json;
+    if (!engineOnline) return;
+    const prevTimer = layoutSaveTimers.get(wtKey);
+    if (prevTimer !== undefined) {
+      window.clearTimeout(prevTimer);
+      layoutSaveTimers.delete(wtKey);
+    }
+    const write = () => {
+      void invoke('save_worktree_layout', { worktreeId: wtKey, layoutJson: json }).catch(() => {});
+    };
+    if (immediate) {
+      write();
+    } else {
+      const handle = window.setTimeout(() => {
+        layoutSaveTimers.delete(wtKey);
+        write();
+      }, 150);
+      layoutSaveTimers.set(wtKey, handle);
+    }
+  }
+
+  function setWorktreeLayout(wtKey: string, next: WorktreeLayout, immediatePersist = true): void {
+    layoutsByWorktree = { ...layoutsByWorktree, [wtKey]: next };
+    schedulePersistLayout(wtKey, next, immediatePersist);
+  }
+
+  function syncLayoutForWorktree(wtKey: string, allSessions: TerminalSessionInfo[]): WorktreeLayout {
+    const wtSessions = allSessions.filter((s) => s.worktree_id === wtKey);
+    const existing = layoutsByWorktree[wtKey];
+    const raw = existing ? JSON.stringify(existing) : savedLayoutJsonByWorktree[wtKey];
+    const reconciled = reconcileLayoutWithSessions(raw, wtSessions);
+    layoutsByWorktree = { ...layoutsByWorktree, [wtKey]: reconciled };
+    return reconciled;
   }
 
   async function refreshHud(): Promise<void> {
@@ -99,14 +165,13 @@
     }
   }
 
-  async function spawnTerminal(
+  async function createSessionForWorktree(
     shellIdOverride?: string,
     worktreeOverride?: string | null
-  ): Promise<void> {
-    if (!engineOnline) return;
+  ): Promise<TerminalSessionInfo | null> {
+    if (!engineOnline) return null;
     lastError = null;
     const targetWt = worktreeOverride !== undefined ? worktreeOverride : activeWorktreeId;
-    const targetKey = targetWt ?? 'default';
     try {
       const created = await invoke<TerminalSessionInfo>('create_terminal', {
         args: {
@@ -121,25 +186,200 @@
       if (!sessions.some((s) => s.id === created.id)) {
         sessions = [...sessions, created];
       }
-      activeTabByWorktree = { ...activeTabByWorktree, [targetKey]: created.id };
-      if (targetKey === currentWorktreeKey) {
-        activeSessionId = created.id;
-      }
       void refreshHud();
+      return created;
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
+      return null;
+    }
+  }
+
+  async function spawnNewTab(
+    shellIdOverride?: string,
+    worktreeOverride?: string | null
+  ): Promise<void> {
+    const targetWt = worktreeOverride !== undefined ? worktreeOverride : activeWorktreeId;
+    const wtKey = targetWt ?? 'default';
+    const created = await createSessionForWorktree(shellIdOverride, targetWt);
+    if (!created) return;
+    const baseLayout =
+      layoutsByWorktree[wtKey] ?? reconcileLayoutWithSessions(savedLayoutJsonByWorktree[wtKey], []);
+    const newTab = createSinglePaneTab(created.id, created.title);
+    setWorktreeLayout(wtKey, {
+      tabs: [...baseLayout.tabs, newTab],
+      activeTabId: newTab.id,
+      zoomedPaneId: null
+    });
+  }
+
+  async function splitFocusedOrTargetPane(
+    direction: SplitDirection,
+    targetPaneId?: string
+  ): Promise<void> {
+    const tab = activeTab;
+    if (!tab) {
+      await spawnNewTab();
+      return;
+    }
+    const paneToSplit = targetPaneId ?? tab.focusedPaneId;
+    const created = await createSessionForWorktree(undefined, activeWorktreeId);
+    if (!created) return;
+
+    const newPaneId = nextLayoutId('pane');
+    const updatedRoot = splitPane(tab.root, paneToSplit, direction, created.id, newPaneId);
+    const updatedTabs = activeLayout.tabs.map((t) =>
+      t.id === tab.id ? { ...t, root: updatedRoot, focusedPaneId: newPaneId } : t
+    );
+    setWorktreeLayout(currentWorktreeKey, {
+      tabs: updatedTabs,
+      activeTabId: tab.id,
+      zoomedPaneId: null
+    });
+  }
+
+  async function closeTargetPane(paneId: string): Promise<void> {
+    const tab = activeTab;
+    if (!tab) return;
+    const leaf = collectPaneRects(tab.root).find((l) => l.paneId === paneId);
+    const nextRoot = closePane(tab.root, paneId);
+
+    if (leaf) {
+      try {
+        await invoke('close_terminal', { sessionId: leaf.sessionId });
+      } catch {
+        // Session may already have exited cleanly.
+      }
+      sessions = sessions.filter((s) => s.id !== leaf.sessionId);
+    }
+
+    if (!nextRoot) {
+      const remainingTabs = activeLayout.tabs.filter((t) => t.id !== tab.id);
+      const nextActiveTabId =
+        activeLayout.activeTabId === tab.id
+          ? (remainingTabs[0]?.id ?? null)
+          : activeLayout.activeTabId;
+      setWorktreeLayout(currentWorktreeKey, {
+        tabs: remainingTabs,
+        activeTabId: nextActiveTabId,
+        zoomedPaneId: null
+      });
+    } else {
+      const remainingLeaves = collectPaneRects(nextRoot);
+      const nextFocus =
+        tab.focusedPaneId === paneId || !remainingLeaves.some((l) => l.paneId === tab.focusedPaneId)
+          ? (remainingLeaves[0]?.paneId ?? paneId)
+          : tab.focusedPaneId;
+      const updatedTabs = activeLayout.tabs.map((t) =>
+        t.id === tab.id ? { ...t, root: nextRoot, focusedPaneId: nextFocus } : t
+      );
+      setWorktreeLayout(currentWorktreeKey, {
+        tabs: updatedTabs,
+        activeTabId: tab.id,
+        zoomedPaneId: activeLayout.zoomedPaneId === paneId ? null : activeLayout.zoomedPaneId
+      });
+    }
+    void refreshHud();
+  }
+
+  async function closeTab(tabId: string): Promise<void> {
+    const tab = activeLayout.tabs.find((t) => t.id === tabId);
+    if (!tab) return;
+    const sessionIds = collectSessionIds(tab.root);
+    for (const sid of sessionIds) {
+      try {
+        await invoke('close_terminal', { sessionId: sid });
+      } catch {
+        // Ignore already-closed backend sessions.
+      }
+    }
+    const idSet = new Set(sessionIds);
+    sessions = sessions.filter((s) => !idSet.has(s.id));
+
+    const idx = activeLayout.tabs.findIndex((t) => t.id === tabId);
+    const remainingTabs = activeLayout.tabs.filter((t) => t.id !== tabId);
+    const nextActiveTabId =
+      activeLayout.activeTabId === tabId
+        ? (remainingTabs[Math.min(Math.max(idx, 0), remainingTabs.length - 1)]?.id ?? null)
+        : activeLayout.activeTabId;
+
+    setWorktreeLayout(currentWorktreeKey, {
+      tabs: remainingTabs,
+      activeTabId: nextActiveTabId,
+      zoomedPaneId: null
+    });
+    void refreshHud();
+  }
+
+  function selectTab(tabId: string): void {
+    setWorktreeLayout(currentWorktreeKey, {
+      ...activeLayout,
+      activeTabId: tabId,
+      zoomedPaneId: null
+    });
+  }
+
+  function focusPane(paneId: string): void {
+    const tab = activeTab;
+    if (!tab || tab.focusedPaneId === paneId) return;
+    const updatedTabs = activeLayout.tabs.map((t) =>
+      t.id === tab.id ? { ...t, focusedPaneId: paneId } : t
+    );
+    setWorktreeLayout(
+      currentWorktreeKey,
+      { ...activeLayout, tabs: updatedTabs },
+      false
+    );
+  }
+
+  function navigatePane(direction: NavDirection): void {
+    const tab = activeTab;
+    if (!tab || activeLayout.zoomedPaneId) return;
+    const neighbor = findSpatialNeighbor(tab.root, tab.focusedPaneId, direction);
+    if (neighbor) {
+      focusPane(neighbor);
+    }
+  }
+
+  function toggleZoom(paneId?: string): void {
+    const tab = activeTab;
+    if (!tab) return;
+    const target = paneId ?? tab.focusedPaneId;
+    if (collectPaneRects(tab.root).length <= 1 && !activeLayout.zoomedPaneId) {
+      return;
+    }
+    const nextZoom = activeLayout.zoomedPaneId === target ? null : target;
+    setWorktreeLayout(currentWorktreeKey, { ...activeLayout, zoomedPaneId: nextZoom });
+  }
+
+  function updatePaneSplitRatio(splitId: string, ratio: number): void {
+    const tab = activeTab;
+    if (!tab) return;
+    const updatedRoot = updateSplitRatio(tab.root, splitId, ratio);
+    const updatedTabs = activeLayout.tabs.map((t) =>
+      t.id === tab.id ? { ...t, root: updatedRoot } : t
+    );
+    setWorktreeLayout(
+      currentWorktreeKey,
+      { ...activeLayout, tabs: updatedTabs },
+      false
+    );
+  }
+
+  function cycleTabs(delta: 1 | -1): void {
+    if (activeLayout.tabs.length <= 1) return;
+    const idx = activeLayout.tabs.findIndex((t) => t.id === activeTab?.id);
+    const nextIdx = (idx + delta + activeLayout.tabs.length) % activeLayout.tabs.length;
+    const nextTab = activeLayout.tabs[nextIdx];
+    if (nextTab) {
+      selectTab(nextTab.id);
     }
   }
 
   async function selectWorktree(wtId: string): Promise<void> {
     activeWorktreeId = wtId;
-    const existing = sessions.filter((s) => s.worktree_id === wtId);
-    if (existing.length > 0) {
-      const remembered = activeTabByWorktree[wtId];
-      activeSessionId = existing.some((s) => s.id === remembered) ? remembered : existing[0].id;
-    } else {
-      activeSessionId = null;
-      await spawnTerminal(undefined, wtId);
+    const layout = syncLayoutForWorktree(wtId, sessions);
+    if (layout.tabs.length === 0) {
+      await spawnNewTab(undefined, wtId);
     }
     void refreshActiveWorktreeStatus();
   }
@@ -157,7 +397,6 @@
         await selectWorktree(preferred.id);
       } else {
         activeWorktreeId = null;
-        activeSessionId = null;
       }
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
@@ -200,14 +439,16 @@
       projects = projects.filter((p) => p.id !== projectId);
       worktrees = worktrees.filter((w) => w.project_id !== projectId);
       sessions = sessions.filter((s) => !removedWtIds.has(s.worktree_id));
+      for (const wtId of removedWtIds) {
+        delete savedLayoutJsonByWorktree[wtId];
+      }
       if (activeProjectId === projectId) {
         if (projects.length > 0) {
           await selectProject(projects[0].id);
         } else {
           activeProjectId = null;
           activeWorktreeId = null;
-          const fallback = sessions.filter((s) => s.worktree_id === 'default');
-          activeSessionId = fallback[0]?.id ?? null;
+          syncLayoutForWorktree('default', sessions);
         }
       }
       void refreshHud();
@@ -283,13 +524,13 @@
       pendingForceDeleteWt = null;
       worktrees = worktrees.filter((w) => w.id !== wt.id);
       sessions = sessions.filter((s) => s.worktree_id !== wt.id);
+      delete savedLayoutJsonByWorktree[wt.id];
       if (activeWorktreeId === wt.id) {
         const siblings = worktrees.filter((w) => w.project_id === wt.project_id);
         if (siblings.length > 0) {
           await selectWorktree(siblings[0].id);
         } else {
           activeWorktreeId = null;
-          activeSessionId = null;
         }
       }
       void refreshHud();
@@ -307,35 +548,31 @@
     }
   }
 
-  async function closeTerminal(sessionId: string): Promise<void> {
-    if (!engineOnline) return;
-    try {
-      await invoke('close_terminal', { sessionId });
-    } catch {
-      // Remove stale UI entry even if backend already exited.
-    }
-    const wtKey = sessions.find((s) => s.id === sessionId)?.worktree_id ?? currentWorktreeKey;
-    const remainingAll = sessions.filter((s) => s.id !== sessionId);
-    sessions = remainingAll;
-    const remainingWt = remainingAll.filter((s) => s.worktree_id === wtKey);
-    if (activeSessionId === sessionId && wtKey === currentWorktreeKey) {
-      const nextId = remainingWt[0]?.id ?? null;
-      activeSessionId = nextId;
-      if (nextId) {
-        activeTabByWorktree = { ...activeTabByWorktree, [wtKey]: nextId };
-      }
-    }
-    void refreshHud();
-  }
-
   function handleTitleChange(sessionId: string, title: string): void {
     sessions = sessions.map((s) => (s.id === sessionId ? { ...s, title } : s));
+    const session = sessions.find((s) => s.id === sessionId);
+    if (!session) return;
+    const wtLayout = layoutsByWorktree[session.worktree_id];
+    if (!wtLayout) return;
+    let changed = false;
+    const updatedTabs = wtLayout.tabs.map((t) => {
+      const leaves = collectPaneRects(t.root);
+      if (leaves.length === 1 && leaves[0].sessionId === sessionId && t.title !== title) {
+        changed = true;
+        return { ...t, title };
+      }
+      return t;
+    });
+    if (changed) {
+      setWorktreeLayout(session.worktree_id, { ...wtLayout, tabs: updatedTabs }, false);
+    }
   }
 
   function handleEngineEvent(event: EngineEvent): void {
     if (event.kind === 'session_created') {
       if (!sessions.some((s) => s.id === event.session.id)) {
         sessions = [...sessions, event.session];
+        syncLayoutForWorktree(event.session.worktree_id, sessions);
       }
       void refreshHud();
     } else if (event.kind === 'session_closed') {
@@ -344,7 +581,11 @@
           s.id === event.session_id ? { ...s, agent_status: 'exited' } : s
         );
       } else {
+        const removed = sessions.find((s) => s.id === event.session_id);
         sessions = sessions.filter((s) => s.id !== event.session_id);
+        if (removed) {
+          syncLayoutForWorktree(removed.worktree_id, sessions);
+        }
       }
       void refreshHud();
     } else if (event.kind === 'worktree_updated') {
@@ -364,7 +605,36 @@
       const mod = ev.ctrlKey || ev.metaKey;
       if (mod && ev.shiftKey && ev.code === 'KeyT') {
         ev.preventDefault();
-        void spawnTerminal();
+        void spawnNewTab();
+      } else if (mod && ev.shiftKey && ev.code === 'KeyW') {
+        ev.preventDefault();
+        if (activeTab) {
+          void closeTargetPane(activeTab.focusedPaneId);
+        }
+      } else if (mod && ev.shiftKey && ev.code === 'KeyD') {
+        ev.preventDefault();
+        void splitFocusedOrTargetPane('horizontal');
+      } else if (mod && ev.shiftKey && ev.code === 'KeyE') {
+        ev.preventDefault();
+        void splitFocusedOrTargetPane('vertical');
+      } else if (mod && ev.shiftKey && ev.code === 'KeyZ') {
+        ev.preventDefault();
+        toggleZoom();
+      } else if (mod && ev.altKey && ev.code === 'ArrowLeft') {
+        ev.preventDefault();
+        navigatePane('left');
+      } else if (mod && ev.altKey && ev.code === 'ArrowRight') {
+        ev.preventDefault();
+        navigatePane('right');
+      } else if (mod && ev.altKey && ev.code === 'ArrowUp') {
+        ev.preventDefault();
+        navigatePane('up');
+      } else if (mod && ev.altKey && ev.code === 'ArrowDown') {
+        ev.preventDefault();
+        navigatePane('down');
+      } else if (ev.ctrlKey && ev.code === 'Tab') {
+        ev.preventDefault();
+        cycleTabs(ev.shiftKey ? -1 : 1);
       }
     };
     window.addEventListener('keydown', handleGlobalKeydown);
@@ -393,6 +663,7 @@
         projects = data.projects;
         worktrees = data.worktrees;
         sessions = data.sessions;
+        savedLayoutJsonByWorktree = { ...data.layouts };
         engineOnline = true;
         document.documentElement.dataset.theme = theme;
 
@@ -401,18 +672,13 @@
           const projWts = data.worktrees.filter((w) => w.project_id === data.projects[0].id);
           const firstWt = projWts.find((w) => w.is_main) ?? projWts[0];
           if (firstWt) {
-            activeWorktreeId = firstWt.id;
-            const wtSessions = data.sessions.filter((s) => s.worktree_id === firstWt.id);
-            if (wtSessions.length > 0) {
-              activeSessionId = wtSessions[0].id;
-            } else {
-              await spawnTerminal(undefined, firstWt.id);
-            }
+            await selectWorktree(firstWt.id);
           }
-        } else if (data.sessions.length > 0) {
-          activeSessionId = data.sessions[0].id;
         } else {
-          await spawnTerminal();
+          const layout = syncLayoutForWorktree('default', data.sessions);
+          if (layout.tabs.length === 0) {
+            await spawnNewTab();
+          }
         }
       } catch {
         engineOnline = false;
@@ -437,6 +703,9 @@
       window.clearInterval(hudTimer);
       window.clearInterval(gitTimer);
       window.removeEventListener('keydown', handleGlobalKeydown);
+      for (const timer of layoutSaveTimers.values()) {
+        window.clearTimeout(timer);
+      }
       if (unlistenEvents) {
         unlistenEvents();
       }
@@ -654,30 +923,30 @@
         <span class="active-wt-pill" title={activeWorktree.path}>{activeWorktree.label}</span>
       {/if}
       <div class="tabs-scroll" role="tablist" aria-label="Terminal tabs">
-        {#each visibleSessions as session (session.id)}
-          <div class="tab" class:active={session.id === activeSession?.id} role="presentation">
+        {#each activeLayout.tabs as tab (tab.id)}
+          {@const leafIds = collectSessionIds(tab.root)}
+          {@const allExited =
+            leafIds.length > 0 &&
+            leafIds.every((id) => sessionsById.get(id)?.agent_status === 'exited')}
+          <div class="tab" class:active={tab.id === activeTab?.id} role="presentation">
             <button
               type="button"
               role="tab"
-              aria-selected={session.id === activeSession?.id}
+              aria-selected={tab.id === activeTab?.id}
               class="tab-select"
-              onclick={() => {
-                activeSessionId = session.id;
-                activeTabByWorktree = { ...activeTabByWorktree, [currentWorktreeKey]: session.id };
-              }}
+              onclick={() => selectTab(tab.id)}
             >
-              <span
-                class="status-dot"
-                class:exited={session.agent_status === 'exited'}
-                aria-hidden="true"
-              ></span>
-              <span class="tab-label">{session.title}</span>
+              <span class="status-dot" class:exited={allExited} aria-hidden="true"></span>
+              <span class="tab-label">{tab.title}</span>
+              {#if leafIds.length > 1}
+                <span class="tab-pane-count">{leafIds.length}</span>
+              {/if}
             </button>
             <button
               type="button"
               class="tab-close"
-              aria-label={`Close ${session.title}`}
-              onclick={() => void closeTerminal(session.id)}
+              aria-label={`Close ${tab.title}`}
+              onclick={() => void closeTab(tab.id)}
             >
               ×
             </button>
@@ -686,6 +955,36 @@
       </div>
 
       <div class="tabbar-controls">
+        {#if activeLayout.zoomedPaneId}
+          <button
+            class="zoom-pill"
+            type="button"
+            onclick={() => toggleZoom()}
+            title="Restore split view (Ctrl+Shift+Z)"
+          >
+            Zoomed ⤢
+          </button>
+        {/if}
+        {#if activeTab}
+          <button
+            class="icon-btn"
+            type="button"
+            onclick={() => void splitFocusedOrTargetPane('horizontal')}
+            title="Split Right (Ctrl+Shift+D)"
+            disabled={!engineOnline}
+          >
+            ◫ Split R
+          </button>
+          <button
+            class="icon-btn"
+            type="button"
+            onclick={() => void splitFocusedOrTargetPane('vertical')}
+            title="Split Down (Ctrl+Shift+E)"
+            disabled={!engineOnline}
+          >
+            ⊟ Split D
+          </button>
+        {/if}
         {#if shells.length > 0}
           <select class="shell-select" aria-label="Shell profile" bind:value={selectedShellId}>
             {#each shells as shell (shell.id)}
@@ -696,11 +995,11 @@
         <button
           class="icon-btn"
           type="button"
-          onclick={() => void spawnTerminal()}
-          title="New terminal in active worktree (Ctrl+Shift+T)"
+          onclick={() => void spawnNewTab()}
+          title="New terminal tab (Ctrl+Shift+T)"
           disabled={!engineOnline}
         >
-          + Shell
+          + Tab
         </button>
         <button
           class="icon-btn"
@@ -720,13 +1019,20 @@
       </div>
     {/if}
 
-    {#if activeSession}
+    {#if activeTab && effectiveRenderNode}
       <div class="terminal-viewport">
-        {#key activeSession.id}
-          <TerminalPane
-            sessionId={activeSession.id}
+        {#key activeTab.id}
+          <SplitTree
+            node={effectiveRenderNode}
+            {sessionsById}
+            focusedPaneId={activeTab.focusedPaneId}
+            isSplitRoot={effectiveRenderNode.kind === 'split'}
             {theme}
-            status={activeSession.agent_status}
+            onFocusPane={focusPane}
+            onSplitPane={(paneId, dir) => void splitFocusedOrTargetPane(dir, paneId)}
+            onClosePane={(paneId) => void closeTargetPane(paneId)}
+            onToggleZoom={toggleZoom}
+            onRatioChange={updatePaneSplitRatio}
             onTitleChange={handleTitleChange}
           />
         {/key}
@@ -744,8 +1050,10 @@
               <span class="meta-value">{engineOnline ? 'Connected' : 'Browser preview'}</span>
             </div>
             <div class="meta-item">
-              <span class="meta-label">New Terminal</span>
-              <span class="meta-value"><kbd>Ctrl+Shift+T</kbd></span>
+              <span class="meta-label">New Tab / Split</span>
+              <span class="meta-value">
+                <kbd>Ctrl+Shift+T</kbd> / <kbd>Ctrl+Shift+D</kbd>
+              </span>
             </div>
           </div>
         </div>
@@ -786,12 +1094,7 @@
 
 {#if showCreateWt}
   <div class="modal-backdrop" role="presentation">
-    <div
-      class="modal-card"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="create-wt-title"
-    >
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="create-wt-title">
       <form class="modal-form" onsubmit={submitCreateWorktree}>
         <h2 id="create-wt-title">Create Worktree</h2>
         <label class="field">
@@ -1241,6 +1544,15 @@
     white-space: nowrap;
   }
 
+  .tab-pane-count {
+    font-family: var(--font-mono);
+    font-size: var(--text-2xs);
+    color: var(--text-muted);
+    background: var(--bg-elevated);
+    border-radius: var(--radius-sm);
+    padding: 0 4px;
+  }
+
   .tab-close {
     background: transparent;
     border: none;
@@ -1260,6 +1572,17 @@
     align-items: center;
     gap: 6px;
     flex-shrink: 0;
+  }
+
+  .zoom-pill {
+    background: var(--accent-muted);
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-sm);
+    padding: 2px 8px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    cursor: pointer;
   }
 
   .shell-select {

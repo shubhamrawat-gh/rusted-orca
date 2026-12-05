@@ -16,6 +16,8 @@
     fontSize?: number;
     fontFamily?: string;
     visible?: boolean;
+    focused?: boolean;
+    onFocus?: () => void;
     onTitleChange?: (sessionId: string, title: string) => void;
   }
 
@@ -26,6 +28,8 @@
     fontSize = 13,
     fontFamily = "'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, monospace",
     visible = true,
+    focused = false,
+    onFocus,
     onTitleChange
   }: Props = $props();
 
@@ -161,6 +165,14 @@
     }
   });
 
+  $effect(() => {
+    if (focused && visible && terminal) {
+      queueMicrotask(() => {
+        terminal?.focus();
+      });
+    }
+  });
+
   onMount(() => {
     const host = containerEl;
     if (!host) return;
@@ -255,18 +267,26 @@
         });
         return false;
       }
+      if (
+        (mod && ev.shiftKey && ['KeyT', 'KeyW', 'KeyD', 'KeyE', 'KeyZ'].includes(ev.code)) ||
+        (mod && !ev.shiftKey && ev.code === 'KeyK') ||
+        (mod && ev.altKey && ev.code.startsWith('Arrow')) ||
+        (ev.ctrlKey && ev.code === 'Tab')
+      ) {
+        return false;
+      }
       return true;
     });
 
     term.open(host);
     syncWebglVisibility(visible);
     fit.fit();
-    if (visible) {
+    if (visible && focused) {
       term.focus();
     }
 
     const syncSizeToBackend = () => {
-      if (disposed) return;
+      if (disposed || host.clientWidth < 16 || host.clientHeight < 16) return;
       fit.fit();
       const cols = Math.max(2, term.cols);
       const rows = Math.max(1, term.rows);
@@ -278,6 +298,11 @@
         // Ignore resize error if session exited during teardown.
       });
     };
+
+    const handlePointerDown = () => {
+      onFocus?.();
+    };
+    host.addEventListener('pointerdown', handlePointerDown);
 
     const observer = new ResizeObserver(() => {
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
@@ -312,6 +337,7 @@
 
     return () => {
       disposed = true;
+      host.removeEventListener('pointerdown', handlePointerDown);
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       observer.disconnect();
       if (subscriberId !== null) {
@@ -330,7 +356,7 @@
   });
 </script>
 
-<div class="terminal-shell">
+<div class="terminal-shell" onfocusin={() => onFocus?.()}>
   {#if showSearch}
     <div class="search-bar" role="search" aria-label="Search scrollback">
       <input

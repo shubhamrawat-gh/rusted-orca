@@ -232,6 +232,12 @@ impl StateStore {
     pub fn remove_project(&self, project_id: &str) -> Result<bool, StoreError> {
         let conn = self.conn.lock();
         conn.execute(
+            "DELETE FROM layouts WHERE worktree_id IN (
+                 SELECT id FROM worktree_meta WHERE project_id = ?1
+             )",
+            params![project_id],
+        )?;
+        conn.execute(
             "DELETE FROM worktree_meta WHERE project_id = ?1",
             params![project_id],
         )?;
@@ -311,11 +317,51 @@ impl StateStore {
 
     pub fn delete_worktree_meta(&self, worktree_id: &str) -> Result<bool, StoreError> {
         let conn = self.conn.lock();
+        conn.execute(
+            "DELETE FROM layouts WHERE worktree_id = ?1",
+            params![worktree_id],
+        )?;
         let deleted = conn.execute(
             "DELETE FROM worktree_meta WHERE id = ?1",
             params![worktree_id],
         )?;
         Ok(deleted > 0)
+    }
+
+    pub fn save_layout(&self, worktree_id: &str, layout_json: &str) -> Result<(), StoreError> {
+        let conn = self.conn.lock();
+        conn.execute(
+            "INSERT INTO layouts (worktree_id, layout_json)
+             VALUES (?1, ?2)
+             ON CONFLICT(worktree_id) DO UPDATE SET layout_json = excluded.layout_json",
+            params![worktree_id, layout_json],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_layout(&self, worktree_id: &str) -> Result<Option<String>, StoreError> {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT layout_json FROM layouts WHERE worktree_id = ?1",
+            params![worktree_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(Into::into)
+    }
+
+    pub fn list_layouts(&self) -> Result<std::collections::HashMap<String, String>, StoreError> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare("SELECT worktree_id, layout_json FROM layouts")?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut map = std::collections::HashMap::new();
+        for item in rows {
+            let (k, v) = item?;
+            map.insert(k, v);
+        }
+        Ok(map)
     }
 }
 
@@ -374,10 +420,20 @@ mod tests {
         assert_eq!(refreshed.id, wt.id);
         assert_eq!(refreshed.label, "Agent Fix");
 
+        store
+            .save_layout(&wt.id, r#"{"tabs":[]}"#)
+            .expect("save layout");
+        assert_eq!(
+            store.get_layout(&wt.id).expect("get layout").as_deref(),
+            Some(r#"{"tabs":[]}"#)
+        );
+        assert_eq!(store.list_layouts().expect("list layouts").len(), 1);
+
         assert!(store.remove_project(&p1.id).expect("remove project"));
         assert!(store
             .get_worktree_meta(&wt.id)
             .expect("meta gone")
             .is_none());
+        assert!(store.get_layout(&wt.id).expect("layout cleaned").is_none());
     }
 }

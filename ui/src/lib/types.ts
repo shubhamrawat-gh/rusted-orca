@@ -62,6 +62,7 @@ export interface BootstrapPayload {
   projects: ProjectInfo[];
   worktrees: WorktreeInfo[];
   sessions: TerminalSessionInfo[];
+  layouts: Record<string, string>;
 }
 
 export type EngineEvent =
