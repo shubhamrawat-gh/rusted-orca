@@ -1,0 +1,55 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/engine-protocol",
+  "crates/engine-store",
+  "crates/engine-pty",
+  "crates/engine-git",
+  "crates/engine-agents",
+  "crates/engine-core",
+  "crates/engine-ipc",
+  "crates/cli",
+  "crates/app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Keel Contributors"]
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "io-util", "net", "process", "macros"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+parking_lot = "0.12"
+uuid = { version = "1", features = ["v4", "serde"] }
+toml = "0.8"
+regex = "1"
+clap = { version = "4", features = ["derive"] }
+dirs = "6"
+notify = "8"
+notify-debouncer-mini = "0.6"
+portable-pty = "0.9"
+rusqlite = { version = "0.32", features = ["bundled"] }
+mimalloc = "0.1"
+sysinfo = "0.33"
+proptest = "1"
+tempfile = "3"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+strip = true
+panic = "unwind"

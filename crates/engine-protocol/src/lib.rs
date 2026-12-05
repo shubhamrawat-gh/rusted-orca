@@ -1,0 +1,193 @@
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// Versioned wire protocol shared between `engine-core`, `engine-ipc`, `app`, and `cli`.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+#[derive(Debug, Error)]
+pub enum ProtocolError {
+    #[error("protocol version mismatch: expected {expected}, got {actual}")]
+    VersionMismatch { expected: u32, actual: u32 },
+    #[error("serialization failed: {0}")]
+    Serialization(#[from] serde_json::Error),
+    #[error("invalid request: {0}")]
+    InvalidRequest(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentStatus {
+    Idle,
+    Working,
+    NeedsInput,
+    Done,
+    Exited,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectInfo {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub last_opened_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeStatusSummary {
+    pub branch: String,
+    pub ahead: u32,
+    pub behind: u32,
+    pub dirty: bool,
+    pub changed_files: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorktreeInfo {
+    pub id: String,
+    pub project_id: String,
+    pub label: String,
+    pub path: String,
+    pub branch: String,
+    pub is_main: bool,
+    pub status: WorktreeStatusSummary,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalSessionInfo {
+    pub id: String,
+    pub worktree_id: String,
+    pub title: String,
+    pub shell: String,
+    pub cols: u16,
+    pub rows: u16,
+    pub buffer_bytes: usize,
+    pub buffer_capacity: usize,
+    pub agent_preset: Option<String>,
+    pub agent_status: AgentStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ResourceHudSnapshot {
+    pub process_rss_bytes: u64,
+    pub process_cpu_percent: f32,
+    pub session_count: usize,
+    pub total_buffer_bytes: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RpcRequest {
+    Status,
+    WorktreeList {
+        project_id: Option<String>,
+    },
+    WorktreeCreate {
+        project_id: String,
+        branch: String,
+        base_ref: Option<String>,
+        label: Option<String>,
+    },
+    WorktreeDelete {
+        worktree_id: String,
+        force: bool,
+    },
+    TermList {
+        worktree_id: Option<String>,
+    },
+    TermSend {
+        session_id: String,
+        data: String,
+    },
+    TermRead {
+        session_id: String,
+        max_bytes: Option<usize>,
+    },
+    AgentLaunch {
+        worktree_id: String,
+        preset_id: String,
+        prompt: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum RpcResponse {
+    Status {
+        protocol_version: u32,
+        hud: ResourceHudSnapshot,
+    },
+    Worktrees {
+        worktrees: Vec<WorktreeInfo>,
+    },
+    WorktreeCreated {
+        worktree: WorktreeInfo,
+    },
+    WorktreeDeleted {
+        worktree_id: String,
+    },
+    Terminals {
+        sessions: Vec<TerminalSessionInfo>,
+    },
+    TermSent {
+        session_id: String,
+        bytes_written: usize,
+    },
+    TermOutput {
+        session_id: String,
+        text: String,
+        truncated: bool,
+    },
+    AgentLaunched {
+        session: TerminalSessionInfo,
+    },
+    Error {
+        code: String,
+        message: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum EngineEvent {
+    SessionCreated {
+        session: TerminalSessionInfo,
+    },
+    SessionClosed {
+        session_id: String,
+        exit_code: Option<u32>,
+    },
+    AgentStatusChanged {
+        session_id: String,
+        worktree_id: String,
+        previous: AgentStatus,
+        current: AgentStatus,
+        title: String,
+    },
+    WorktreeUpdated {
+        worktree: WorktreeInfo,
+    },
+    HudUpdated {
+        hud: ResourceHudSnapshot,
+    },
+    ConfigReloaded,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rpc_round_trip() {
+        let req = RpcRequest::WorktreeCreate {
+            project_id: "proj-1".into(),
+            branch: "feat/test".into(),
+            base_ref: Some("main".into()),
+            label: None,
+        };
+        let encoded = serde_json::to_string(&req).expect("serialize request");
+        let decoded: RpcRequest = serde_json::from_str(&encoded).expect("deserialize request");
+        assert_eq!(req, decoded);
+    }
+}

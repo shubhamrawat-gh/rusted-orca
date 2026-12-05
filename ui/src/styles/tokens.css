@@ -1,0 +1,128 @@
+/* Keel Design Tokens
+ * Dark-first, calm, dense, high-contrast workbench palette.
+ * Single accent color (--accent) plus semantic state tokens.
+ */
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg-canvas: #0b0e12;
+  --bg-sidebar: #0e1217;
+  --bg-surface: #12171e;
+  --bg-elevated: #171e27;
+  --bg-hover: #1e2632;
+  --bg-active: #232d3b;
+  --bg-terminal: #090c10;
+
+  /* Text */
+  --text-primary: #e6edf3;
+  --text-secondary: #9aa7b8;
+  --text-muted: #768496;
+  --text-inverse: #06211e;
+
+  /* Borders & Focus */
+  --border-subtle: #202834;
+  --border-default: #2b3646;
+  --border-strong: #3b495e;
+  --focus-ring: #2dd4bf;
+
+  /* Single Brand Accent */
+  --accent: #2dd4bf;
+  --accent-hover: #5eead4;
+  --accent-muted: color-mix(in srgb, #2dd4bf 16%, transparent);
+
+  /* Semantic Status (Agents + Git) */
+  --status-idle: #768496;
+  --status-working: #38bdf8;
+  --status-needs-input: #f59e0b;
+  --status-done: #34d399;
+  --status-error: #f87171;
+
+  --git-added: #34d399;
+  --git-modified: #fbbf24;
+  --git-deleted: #f87171;
+  --git-renamed: #38bdf8;
+
+  /* Typography */
+  --font-sans: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Noto Sans', sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+  --font-size-base: 13px;
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-lg: 15px;
+  --line-height-tight: 1.25;
+  --line-height-base: 1.45;
+
+  /* Spacing & Layout */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --sidebar-width: 248px;
+  --inspector-width: 340px;
+  --statusbar-height: 26px;
+  --tabbar-height: 32px;
+
+  /* Radii & Elevation */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-pill: 9999px;
+  --shadow-floating: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --bg-canvas: #f6f8fa;
+  --bg-sidebar: #eef2f6;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-hover: #e5ebf1;
+  --bg-active: #dce4ed;
+  --bg-terminal: #ffffff;
+
+  --text-primary: #141920;
+  --text-secondary: #465362;
+  --text-muted: #5d6b7a;
+  --text-inverse: #ffffff;
+
+  --border-subtle: #dde3ea;
+  --border-default: #cbd4df;
+  --border-strong: #9fb0c4;
+  --focus-ring: #0f766e;
+
+  --accent: #0f766e;
+  --accent-hover: #0d9488;
+  --accent-muted: color-mix(in srgb, #0f766e 12%, transparent);
+
+  --status-idle: #5d6b7a;
+  --status-working: #0284c7;
+  --status-needs-input: #b45309;
+  --status-done: #059669;
+  --status-error: #dc2626;
+
+  --git-added: #059669;
+  --git-modified: #b45309;
+  --git-deleted: #dc2626;
+  --git-renamed: #0284c7;
+
+  --shadow-floating: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

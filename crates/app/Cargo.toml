@@ -1,0 +1,25 @@
+[package]
+name = "keel-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+engine-core = { path = "../../crates/engine-core" }
+engine-ipc = { path = "../../crates/engine-ipc" }
+engine-protocol = { path = "../../crates/engine-protocol" }
+engine-store = { path = "../../crates/engine-store" }
+mimalloc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-notification = "2"
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
