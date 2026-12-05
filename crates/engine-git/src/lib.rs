@@ -1,11 +1,16 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod diff;
 pub mod naming;
 pub mod worktree_parser;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub use diff::{
+    commit_staged, discard_file, discard_hunk, get_file_diff, get_worktree_details, stage_file,
+    stage_hunk, unstage_file, unstage_hunk,
+};
 use engine_protocol::WorktreeStatusSummary;
 pub use naming::{escape_windows_device_name, sanitize_branch_name, sanitize_worktree_dir_name};
 use thiserror::Error;

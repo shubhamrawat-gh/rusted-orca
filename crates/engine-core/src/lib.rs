@@ -1,5 +1,8 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod files;
+pub mod watcher;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,13 +13,18 @@ use engine_agents::{
     plan_fanout_worktrees, AgentPreset, AgentStatusTracker,
 };
 use engine_git::{
-    create_worktree as git_create_worktree, delete_worktree as git_delete_worktree,
-    get_status_summary, list_local_branches, list_worktrees as git_list_worktrees,
-    path_comparison_key, verify_git_repo, GitWorktreeRecord,
+    commit_staged as git_commit_staged, create_worktree as git_create_worktree,
+    delete_worktree as git_delete_worktree, discard_file as git_discard_file,
+    discard_hunk as git_discard_hunk, get_file_diff as git_get_file_diff, get_status_summary,
+    get_worktree_details as git_get_worktree_details, list_local_branches,
+    list_worktrees as git_list_worktrees, path_comparison_key, stage_file as git_stage_file,
+    stage_hunk as git_stage_hunk, unstage_file as git_unstage_file,
+    unstage_hunk as git_unstage_hunk, verify_git_repo, GitWorktreeRecord,
 };
 use engine_protocol::{
-    AgentStatus, EngineEvent, FanOutLaunchItem, FanOutResult, ProjectInfo, ResourceHudSnapshot,
-    RpcRequest, RpcResponse, ShellOption, TerminalSessionInfo, WorktreeInfo, PROTOCOL_VERSION,
+    AgentStatus, EngineEvent, FanOutLaunchItem, FanOutResult, FileDiff, FileDocument,
+    FileTreeEntry, GitWorktreeDetails, ProjectInfo, ResourceHudSnapshot, RpcRequest, RpcResponse,
+    ShellOption, TerminalSessionInfo, WorktreeInfo, PROTOCOL_VERSION,
 };
 use engine_pty::{AttachedStream, OutputTap, PtyEvent, PtyManager, SpawnSessionConfig};
 use engine_store::{app_config_dir, app_data_dir, save_config, AppConfig, StateStore};
@@ -71,6 +79,7 @@ struct EngineInner {
     worktrees_root: PathBuf,
     pty: Arc<PtyManager>,
     trackers: TrackerMap,
+    watcher: watcher::ActiveWorktreeWatcher,
     events_tx: broadcast::Sender<EngineEvent>,
     sys: Mutex<System>,
     pid: Pid,
@@ -183,10 +192,11 @@ impl Engine {
             return Err(EngineError::Pty(engine_pty::PtyError::Io(err)));
         }
 
+        let (watch_tx, watch_rx) = tokio::sync::mpsc::channel(8);
         let pid = Pid::from_u32(std::process::id());
         let mut sys = System::new();
         sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
-        Ok(Self {
+        let engine = Self {
             inner: Arc::new(EngineInner {
                 config: Arc::new(RwLock::new(config)),
                 config_path,
@@ -195,11 +205,29 @@ impl Engine {
                 worktrees_root,
                 pty,
                 trackers,
+                watcher: watcher::ActiveWorktreeWatcher::new(watch_tx),
                 events_tx,
                 sys: Mutex::new(sys),
                 pid,
             }),
-        })
+        };
+
+        let weak_inner = Arc::downgrade(&engine.inner);
+        watcher::spawn_watch_dispatcher(
+            watch_rx,
+            Arc::new(move |wt_id: &str| {
+                if let Some(inner) = weak_inner.upgrade() {
+                    let eng = Engine { inner };
+                    if eng.refresh_worktree_status(wt_id).is_ok() {
+                        let _ = eng.inner.events_tx.send(EngineEvent::GitChanged {
+                            worktree_id: wt_id.to_string(),
+                        });
+                    }
+                }
+            }),
+        );
+
+        Ok(engine)
     }
 
     pub fn subscribe_events(&self) -> broadcast::Receiver<EngineEvent> {
@@ -462,6 +490,165 @@ impl Engine {
         git_delete_worktree(repo_root, wt_path, force)?;
         let _ = self.inner.store.delete_worktree_meta(worktree_id)?;
         Ok(())
+    }
+
+    /// Watches `worktree_id` (exclusively) with a debounced FS/Git index watcher.
+    pub fn watch_worktree(&self, worktree_id: Option<&str>) -> Result<(), EngineError> {
+        match worktree_id.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(wt_id) => {
+                let path = self.worktree_path_by_id(wt_id)?;
+                self.inner.watcher.watch(wt_id.to_string(), path);
+            }
+            None => self.inner.watcher.clear(),
+        }
+        Ok(())
+    }
+
+    fn worktree_path_by_id(&self, worktree_id: &str) -> Result<PathBuf, EngineError> {
+        let meta = self
+            .inner
+            .store
+            .get_worktree_meta(worktree_id)?
+            .ok_or_else(|| EngineError::NotFound(format!("worktree {worktree_id}")))?;
+        let wt_path = PathBuf::from(meta.path);
+        if !wt_path.is_dir() {
+            return Err(EngineError::InvalidPath(format!(
+                "worktree directory missing: {}",
+                wt_path.display()
+            )));
+        }
+        Ok(wt_path)
+    }
+
+    fn emit_git_refresh(
+        &self,
+        worktree_id: &str,
+        wt_path: &Path,
+    ) -> Result<GitWorktreeDetails, EngineError> {
+        let details = git_get_worktree_details(wt_path)?;
+        let _ = self.refresh_worktree_status(worktree_id);
+        let _ = self.inner.events_tx.send(EngineEvent::GitChanged {
+            worktree_id: worktree_id.to_string(),
+        });
+        Ok(details)
+    }
+
+    pub fn git_details(&self, worktree_id: &str) -> Result<GitWorktreeDetails, EngineError> {
+        let wt_path = self.worktree_path_by_id(worktree_id)?;
+        Ok(git_get_worktree_details(&wt_path)?)
+    }
+
+    pub fn git_file_diff(
+        &self,
+        worktree_id: &str,
+        rel_path: &str,
+        staged: bool,
+        untracked: bool,
+    ) -> Result<FileDiff, EngineError> {
+        let wt_path = self.worktree_path_by_id(worktree_id)?;
+        Ok(git_get_file_diff(&wt_path, rel_path, staged, untracked)?)
+    }
+
+    pub fn git_stage_file(
+        &self,
+        worktree_id: &str,
+        rel_path: &str,
+    ) -> Result<GitWorktreeDetails, EngineError> {
+        let wt_path = self.worktree_path_by_id(worktree_id)?;
+        git_stage_file(&wt_path, rel_path)?;
+        self.emit_git_refresh(worktree_id, &wt_path)
+    }
+
+    pub fn git_unstage_file(
+        &self,
+        worktree_id: &str,
+        rel_path: &str,
+    ) -> Result<GitWorktreeDetails, EngineError> {
+        let wt_path = self.worktree_path_by_id(worktree_id)?;
+        git_unstage_file(&wt_path, rel_path)?;
+        self.emit_git_refresh(worktree_id, &wt_path)
+    }
+
+    pub fn git_discard_file(
+        &self,
+        worktree_id: &str,
+        rel_path: &str,
+        untracked: bool,
+    ) -> Result<GitWorktreeDetails, EngineError> {
+        let wt_path = self.worktree_path_by_id(worktree_id)?;
+        git_discard_file(&wt_path, rel_path, untracked)?;
+        self.emit_git_refresh(worktree_id, &wt_path)
+    }
+
+    pub fn git_stage_hunk(
+        &self,
+        worktree_id: &str,
+        patch: &str,
+    ) -> Result<GitWorktreeDetails, EngineError> {
+        let wt_path = self.worktree_path_by_id(worktree_id)?;
+        git_stage_hunk(&wt_path, patch)?;
+        self.emit_git_refresh(worktree_id, &wt_path)
+    }
+
+    pub fn git_unstage_hunk(
+        &self,
+        worktree_id: &str,
+        patch: &str,
+    ) -> Result<GitWorktreeDetails, EngineError> {
+        let wt_path = self.worktree_path_by_id(worktree_id)?;
+        git_unstage_hunk(&wt_path, patch)?;
+        self.emit_git_refresh(worktree_id, &wt_path)
+    }
+
+    pub fn git_discard_hunk(
+        &self,
+        worktree_id: &str,
+        patch: &str,
+    ) -> Result<GitWorktreeDetails, EngineError> {
+        let wt_path = self.worktree_path_by_id(worktree_id)?;
+        git_discard_hunk(&wt_path, patch)?;
+        self.emit_git_refresh(worktree_id, &wt_path)
+    }
+
+    pub fn git_commit(
+        &self,
+        worktree_id: &str,
+        message: &str,
+    ) -> Result<(String, GitWorktreeDetails), EngineError> {
+        let wt_path = self.worktree_path_by_id(worktree_id)?;
+        let summary = git_commit_staged(&wt_path, message)?;
+        let details = self.emit_git_refresh(worktree_id, &wt_path)?;
+        Ok((summary, details))
+    }
+
+    pub fn list_dir(
+        &self,
+        worktree_id: &str,
+        rel_dir: &str,
+    ) -> Result<Vec<FileTreeEntry>, EngineError> {
+        let wt_path = self.worktree_path_by_id(worktree_id)?;
+        files::list_worktree_dir(&wt_path, rel_dir)
+    }
+
+    pub fn read_file(
+        &self,
+        worktree_id: &str,
+        rel_path: &str,
+    ) -> Result<FileDocument, EngineError> {
+        let wt_path = self.worktree_path_by_id(worktree_id)?;
+        files::read_worktree_file(&wt_path, rel_path)
+    }
+
+    pub fn write_file(
+        &self,
+        worktree_id: &str,
+        rel_path: &str,
+        content: &str,
+    ) -> Result<FileDocument, EngineError> {
+        let wt_path = self.worktree_path_by_id(worktree_id)?;
+        let doc = files::write_worktree_file(&wt_path, rel_path, content)?;
+        let _ = self.emit_git_refresh(worktree_id, &wt_path);
+        Ok(doc)
     }
 
     fn materialize_worktree(

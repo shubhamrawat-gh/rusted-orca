@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Component } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import SplitTree from './lib/SplitTree.svelte';
+  import GitPanel from './lib/GitPanel.svelte';
+  import FileExplorer from './lib/FileExplorer.svelte';
   import {
     buildBalancedSplitTree,
     closePane,
@@ -27,6 +29,10 @@
     BootstrapPayload,
     EngineEvent,
     FanOutResult,
+    FileDiff,
+    FileDocument,
+    GitFileChange,
+    GitWorktreeDetails,
     HudSnapshot,
     ProjectInfo,
     ShellOption,
@@ -38,7 +44,35 @@
   let protocolVersion = $state(1);
   let theme = $state<'dark' | 'light'>('dark');
   let notificationsMuted = $state(false);
-  let showGitPanel = $state(false);
+  let inspectorTab = $state<'git' | 'files' | null>(null);
+  let centerMode = $state<'terminals' | 'editor' | 'diff'>('terminals');
+  let gitDetails = $state<GitWorktreeDetails | null>(null);
+  let gitBusy = $state(false);
+  let activeDiff = $state<FileDiff | null>(null);
+  let activeDiffUntracked = $state(false);
+  let activeFileDoc = $state<FileDocument | null>(null);
+  let fileSaving = $state(false);
+  let fileTreeRefreshSignal = $state(0);
+
+  // Lazy-loaded heavy workspace modules (zero cost on initial terminal startup).
+  let LazyCodeEditor = $state<Component<{
+    document: FileDocument;
+    theme: 'dark' | 'light';
+    saving: boolean;
+    onSave: (relPath: string, content: string) => Promise<void>;
+    onClose: () => void;
+  }> | null>(null);
+  let LazyDiffViewer = $state<Component<{
+    diff: FileDiff;
+    isUntracked: boolean;
+    busy: boolean;
+    onStageHunk: (patch: string) => Promise<void>;
+    onUnstageHunk: (patch: string) => Promise<void>;
+    onDiscardHunk: (patch: string) => Promise<void>;
+    onStageFile: () => Promise<void>;
+    onUnstageFile: () => Promise<void>;
+    onClose: () => void;
+  }> | null>(null);
   let shells = $state<ShellOption[]>([]);
   let presets = $state<AgentPreset[]>([]);
   let selectedShellId = $state<string>('');
@@ -209,6 +243,7 @@
 
   async function jumpToSession(worktreeId: string, sessionId: string): Promise<void> {
     showFanOutActive = false;
+    centerMode = 'terminals';
     if (worktreeId !== 'default') {
       const wt = worktreesById.get(worktreeId);
       if (wt) {
@@ -338,6 +373,7 @@
     launchingAgent = true;
     lastError = null;
     showFanOutActive = false;
+    centerMode = 'terminals';
     const wtId = activeWorktreeId;
     try {
       const created = await invoke<TerminalSessionInfo>('launch_agent', {
@@ -450,6 +486,7 @@
           zoomedPaneId: null
         };
         showFanOutActive = true;
+        centerMode = 'terminals';
       }
       showFanOutModal = false;
       void refreshHud();
@@ -465,6 +502,7 @@
     worktreeOverride?: string | null
   ): Promise<void> {
     showFanOutActive = false;
+    centerMode = 'terminals';
     const targetWt = worktreeOverride !== undefined ? worktreeOverride : activeWorktreeId;
     const wtKey = targetWt ?? 'default';
     const created = await createSessionForWorktree(shellIdOverride, targetWt);
@@ -608,6 +646,7 @@
 
   function selectTab(tabId: string): void {
     showFanOutActive = false;
+    centerMode = 'terminals';
     setWorktreeLayout(currentWorktreeKey, {
       ...activeLayout,
       activeTabId: tabId,
@@ -701,12 +740,180 @@
 
   async function selectWorktree(wtId: string): Promise<void> {
     showFanOutActive = false;
+    centerMode = 'terminals';
+    activeDiff = null;
+    activeFileDoc = null;
     activeWorktreeId = wtId;
     const layout = syncLayoutForWorktree(wtId, sessions);
     if (layout.tabs.length === 0) {
       await spawnNewTab(undefined, wtId);
     }
+    void invoke('watch_worktree', { worktreeId: wtId }).catch(() => {});
     void refreshActiveWorktreeStatus();
+    void loadGitDetails(wtId);
+  }
+
+  async function loadGitDetails(wtId = activeWorktreeId): Promise<void> {
+    if (!engineOnline || !wtId) {
+      gitDetails = null;
+      return;
+    }
+    try {
+      const details = await invoke<GitWorktreeDetails>('git_details', { worktreeId: wtId });
+      if (activeWorktreeId === wtId) {
+        gitDetails = details;
+      }
+    } catch {
+      if (activeWorktreeId === wtId) {
+        gitDetails = null;
+      }
+    }
+  }
+
+  async function ensureCodeEditorLoaded(): Promise<void> {
+    if (!LazyCodeEditor) {
+      const mod = await import('./lib/CodeEditor.svelte');
+      LazyCodeEditor = mod.default;
+    }
+  }
+
+  async function ensureDiffViewerLoaded(): Promise<void> {
+    if (!LazyDiffViewer) {
+      const mod = await import('./lib/DiffViewer.svelte');
+      LazyDiffViewer = mod.default;
+    }
+  }
+
+  async function openWorktreeFile(relPath: string): Promise<void> {
+    if (!engineOnline || !activeWorktreeId) return;
+    lastError = null;
+    try {
+      const [doc] = await Promise.all([
+        invoke<FileDocument>('read_worktree_file', {
+          worktreeId: activeWorktreeId,
+          relPath
+        }),
+        ensureCodeEditorLoaded()
+      ]);
+      activeFileDoc = doc;
+      centerMode = 'editor';
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function saveWorktreeFile(relPath: string, content: string): Promise<void> {
+    if (!engineOnline || !activeWorktreeId) return;
+    fileSaving = true;
+    lastError = null;
+    try {
+      activeFileDoc = await invoke<FileDocument>('write_worktree_file', {
+        worktreeId: activeWorktreeId,
+        relPath,
+        content
+      });
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    } finally {
+      fileSaving = false;
+    }
+  }
+
+  async function openChangeDiff(change: GitFileChange, staged: boolean): Promise<void> {
+    if (!engineOnline || !activeWorktreeId) return;
+    lastError = null;
+    const isUntracked = change.kind === 'untracked';
+    try {
+      const [diff] = await Promise.all([
+        invoke<FileDiff>('git_file_diff', {
+          worktreeId: activeWorktreeId,
+          relPath: change.path,
+          staged,
+          untracked: isUntracked
+        }),
+        ensureDiffViewerLoaded()
+      ]);
+      activeDiff = diff;
+      activeDiffUntracked = isUntracked;
+      centerMode = 'diff';
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  async function refreshCurrentDiffIfOpen(details: GitWorktreeDetails): Promise<void> {
+    if (centerMode !== 'diff' || !activeDiff || !activeWorktreeId) return;
+    const match = details.changes.find((c) => c.path === activeDiff?.path);
+    const stillHasScope = match
+      ? activeDiff.staged
+        ? match.staged
+        : match.unstaged
+      : false;
+    if (!match || !stillHasScope) {
+      activeDiff = null;
+      centerMode = 'terminals';
+      return;
+    }
+    try {
+      activeDiff = await invoke<FileDiff>('git_file_diff', {
+        worktreeId: activeWorktreeId,
+        relPath: match.path,
+        staged: activeDiff.staged,
+        untracked: match.kind === 'untracked'
+      });
+      activeDiffUntracked = match.kind === 'untracked';
+    } catch {
+      activeDiff = null;
+      centerMode = 'terminals';
+    }
+  }
+
+  async function runGitAction(
+    command: string,
+    args: Record<string, unknown>
+  ): Promise<GitWorktreeDetails | null> {
+    if (!engineOnline || !activeWorktreeId) return null;
+    gitBusy = true;
+    lastError = null;
+    try {
+      const updated = await invoke<GitWorktreeDetails>(command, {
+        worktreeId: activeWorktreeId,
+        ...args
+      });
+      gitDetails = updated;
+      await refreshCurrentDiffIfOpen(updated);
+      return updated;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+      return null;
+    } finally {
+      gitBusy = false;
+    }
+  }
+
+  async function handleGitCommit(message: string): Promise<void> {
+    if (!engineOnline || !activeWorktreeId) return;
+    gitBusy = true;
+    lastError = null;
+    try {
+      const res = await invoke<{ summary: string; details: GitWorktreeDetails }>('git_commit', {
+        worktreeId: activeWorktreeId,
+        message
+      });
+      gitDetails = res.details;
+      await refreshCurrentDiffIfOpen(res.details);
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    } finally {
+      gitBusy = false;
+    }
+  }
+
+  function toggleInspector(tab: 'git' | 'files'): void {
+    inspectorTab = inspectorTab === tab ? null : tab;
+    if (inspectorTab === 'git') {
+      void loadGitDetails();
+    }
   }
 
   async function selectProject(projectId: string): Promise<void> {
@@ -945,6 +1152,11 @@
       worktrees = worktrees.some((w) => w.id === event.worktree.id)
         ? worktrees.map((w) => (w.id === event.worktree.id ? event.worktree : w))
         : [...worktrees, event.worktree];
+    } else if (event.kind === 'git_changed') {
+      if (event.worktree_id === activeWorktreeId) {
+        fileTreeRefreshSignal += 1;
+        void loadGitDetails(event.worktree_id);
+      }
     } else if (event.kind === 'hud_updated') {
       hud = event.hud;
     }
@@ -1047,16 +1259,9 @@
       }
     }, 2000);
 
-    const gitTimer = window.setInterval(() => {
-      if (alive) {
-        void refreshActiveWorktreeStatus();
-      }
-    }, 4000);
-
     return () => {
       alive = false;
       window.clearInterval(hudTimer);
-      window.clearInterval(gitTimer);
       window.removeEventListener('keydown', handleGlobalKeydown);
       for (const timer of layoutSaveTimers.values()) {
         window.clearTimeout(timer);
@@ -1359,7 +1564,10 @@
           <button
             type="button"
             class="fanout-tab-btn"
-            onclick={() => (showFanOutActive = true)}
+            onclick={() => {
+              showFanOutActive = true;
+              centerMode = 'terminals';
+            }}
             title={fanOutView.prompt}
           >
             ⚡ Fan-Out ({collectPaneRects(fanOutView.root).length})
@@ -1454,6 +1662,18 @@
         <button
           class="icon-btn"
           type="button"
+          onclick={() => {
+            showFanOutActive = false;
+            centerMode = 'terminals';
+          }}
+          title="New terminal tab (Ctrl+Shift+T)"
+          hidden={centerMode === 'terminals'}
+        >
+          Terminals
+        </button>
+        <button
+          class="icon-btn"
+          type="button"
           onclick={() => void spawnNewTab()}
           title="New terminal tab (Ctrl+Shift+T)"
           disabled={!engineOnline}
@@ -1462,11 +1682,21 @@
         </button>
         <button
           class="icon-btn"
+          class:inspector-active={inspectorTab === 'files'}
           type="button"
-          onclick={() => (showGitPanel = !showGitPanel)}
+          onclick={() => toggleInspector('files')}
+          aria-label="Toggle files explorer"
+        >
+          Files
+        </button>
+        <button
+          class="icon-btn"
+          class:inspector-active={inspectorTab === 'git'}
+          type="button"
+          onclick={() => toggleInspector('git')}
           aria-label="Toggle git panel"
         >
-          Git
+          Git{#if gitDetails && gitDetails.changes.length > 0} ({gitDetails.changes.length}){/if}
         </button>
       </div>
     </div>
@@ -1478,7 +1708,41 @@
       </div>
     {/if}
 
-    {#if showFanOutActive && fanOutView && activeFanOutNode}
+    {#if centerMode === 'editor' && activeFileDoc && LazyCodeEditor}
+      <LazyCodeEditor
+        document={activeFileDoc}
+        {theme}
+        saving={fileSaving}
+        onSave={saveWorktreeFile}
+        onClose={() => (centerMode = 'terminals')}
+      />
+    {:else if centerMode === 'diff' && activeDiff && LazyDiffViewer}
+      <LazyDiffViewer
+        diff={activeDiff}
+        isUntracked={activeDiffUntracked}
+        busy={gitBusy}
+        onStageHunk={async (patch) => {
+          await runGitAction('git_stage_hunk', { patch });
+        }}
+        onUnstageHunk={async (patch) => {
+          await runGitAction('git_unstage_hunk', { patch });
+        }}
+        onDiscardHunk={async (patch) => {
+          await runGitAction('git_discard_hunk', { patch });
+        }}
+        onStageFile={async () => {
+          if (activeDiff) {
+            await runGitAction('git_stage_file', { relPath: activeDiff.path });
+          }
+        }}
+        onUnstageFile={async () => {
+          if (activeDiff) {
+            await runGitAction('git_unstage_file', { relPath: activeDiff.path });
+          }
+        }}
+        onClose={() => (centerMode = 'terminals')}
+      />
+    {:else if showFanOutActive && fanOutView && activeFanOutNode}
       <div class="fanout-banner">
         <span class="fanout-banner-label">Fan-Out Prompt:</span>
         <span class="fanout-banner-prompt">{fanOutView.prompt}</span>
@@ -1545,19 +1809,69 @@
     {/if}
   </main>
 
-  {#if showGitPanel}
-    <aside class="inspector" aria-label="Git status panel">
+  {#if inspectorTab}
+    <aside class="inspector" aria-label={inspectorTab === 'git' ? 'Git status panel' : 'Worktree files'}>
       <header class="pane-header">
-        <span class="section-label">Source Control</span>
+        <div class="inspector-tabs">
+          <button
+            type="button"
+            class="seg-tab"
+            class:active={inspectorTab === 'git'}
+            onclick={() => {
+              inspectorTab = 'git';
+              void loadGitDetails();
+            }}
+          >
+            Git
+          </button>
+          <button
+            type="button"
+            class="seg-tab"
+            class:active={inspectorTab === 'files'}
+            onclick={() => (inspectorTab = 'files')}
+          >
+            Files
+          </button>
+        </div>
+        <button
+          type="button"
+          class="item-action"
+          aria-label="Close inspector"
+          onclick={() => (inspectorTab = null)}
+        >
+          ×
+        </button>
       </header>
       <div class="sidebar-body">
-        {#if activeWorktree}
-          <div class="empty-hint">
-            Branch <code>{activeWorktree.branch}</code> — {activeWorktree.status.changed_files}
-            changed file(s). Detailed diff staging arrives in M5.
-          </div>
+        {#if !activeWorktreeId}
+          <div class="empty-hint">Select a project worktree to browse files and git changes.</div>
+        {:else if inspectorTab === 'git'}
+          <GitPanel
+            details={gitDetails}
+            busy={gitBusy}
+            onRefresh={() => loadGitDetails()}
+            onOpenDiff={openChangeDiff}
+            onStageFile={async (relPath) => {
+              await runGitAction('git_stage_file', { relPath });
+            }}
+            onUnstageFile={async (relPath) => {
+              await runGitAction('git_unstage_file', { relPath });
+            }}
+            onDiscardFile={async (ch) => {
+              await runGitAction('git_discard_file', {
+                relPath: ch.path,
+                untracked: ch.kind === 'untracked'
+              });
+            }}
+            onCommit={handleGitCommit}
+          />
         {:else}
-          <div class="empty-hint">Select a project worktree to inspect git changes.</div>
+          <FileExplorer
+            worktreeId={activeWorktreeId}
+            activeFilePath={centerMode === 'editor' ? (activeFileDoc?.path ?? null) : null}
+            refreshSignal={fileTreeRefreshSignal}
+            onOpenFile={openWorktreeFile}
+          />
         {/if}
       </div>
     </aside>
@@ -2684,5 +2998,35 @@
     align-items: center;
     gap: 4px;
     flex-shrink: 0;
+  }
+
+  .icon-btn.inspector-active {
+    background: var(--accent-muted);
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+
+  .inspector-tabs {
+    display: inline-flex;
+    gap: 4px;
+  }
+
+  .seg-tab {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 2px 8px;
+    cursor: pointer;
+  }
+
+  .seg-tab.active {
+    background: var(--bg-active);
+    color: var(--text-primary);
+    border-color: var(--border-subtle);
   }
 </style>

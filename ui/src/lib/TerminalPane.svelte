@@ -40,6 +40,7 @@
   let searchCaseSensitive = $state(false);
   let lastSearchFound = $state<boolean | null>(null);
   let rendererMode = $state<'webgl' | 'dom'>('dom');
+  let dragPathActive = $state(false);
 
   let terminal: Terminal | null = null;
   let fitAddon: FitAddon | null = null;
@@ -302,7 +303,39 @@
     const handlePointerDown = () => {
       onFocus?.();
     };
+    const handleDragOver = (ev: DragEvent) => {
+      if (ev.dataTransfer?.types.includes('text/x-keel-path') || ev.dataTransfer?.types.includes('text/plain')) {
+        ev.preventDefault();
+        if (ev.dataTransfer) {
+          ev.dataTransfer.dropEffect = 'copy';
+        }
+        dragPathActive = true;
+      }
+    };
+    const handleDragLeave = () => {
+      dragPathActive = false;
+    };
+    const handleDrop = (ev: DragEvent) => {
+      dragPathActive = false;
+      const rawPath =
+        ev.dataTransfer?.getData('text/x-keel-path') ||
+        ev.dataTransfer?.getData('text/plain') ||
+        '';
+      const trimmed = rawPath.trim();
+      if (!trimmed) return;
+      ev.preventDefault();
+      const formatted = /\s/.test(trimmed)
+        ? `"${trimmed.replace(/"/g, '\\"')}"`
+        : trimmed;
+      enqueueWrite(encoder.encode(`${formatted} `));
+      onFocus?.();
+      term.focus();
+    };
+
     host.addEventListener('pointerdown', handlePointerDown);
+    host.addEventListener('dragover', handleDragOver);
+    host.addEventListener('dragleave', handleDragLeave);
+    host.addEventListener('drop', handleDrop);
 
     const observer = new ResizeObserver(() => {
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
@@ -338,6 +371,9 @@
     return () => {
       disposed = true;
       host.removeEventListener('pointerdown', handlePointerDown);
+      host.removeEventListener('dragover', handleDragOver);
+      host.removeEventListener('dragleave', handleDragLeave);
+      host.removeEventListener('drop', handleDrop);
       if (resizeRaf) cancelAnimationFrame(resizeRaf);
       observer.disconnect();
       if (subscriberId !== null) {
@@ -356,7 +392,7 @@
   });
 </script>
 
-<div class="terminal-shell" onfocusin={() => onFocus?.()}>
+<div class="terminal-shell" class:drag-target={dragPathActive} onfocusin={() => onFocus?.()}>
   {#if showSearch}
     <div class="search-bar" role="search" aria-label="Search scrollback">
       <input
@@ -419,6 +455,11 @@
     height: 100%;
     min-height: 0;
     background: var(--bg-terminal);
+  }
+
+  .terminal-shell.drag-target {
+    outline: 2px dashed var(--accent);
+    outline-offset: -3px;
   }
 
   .terminal-canvas-host {

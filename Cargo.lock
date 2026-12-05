@@ -1082,6 +1082,8 @@ dependencies = [
  "engine-protocol",
  "engine-pty",
  "engine-store",
+ "notify",
+ "notify-debouncer-mini",
  "parking_lot",
  "sysinfo",
  "tempfile",

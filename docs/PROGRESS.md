@@ -101,3 +101,24 @@
   - `pnpm --dir ui check && pnpm --dir ui build`: passed (`svelte-check`: `0 errors and 0 warnings`; `vite build`: `103.99 kB` app JS + `481.81 kB` split `xterm` chunk + `28.51 kB` CSS in `3.54 s`).
   - `cargo +stable-x86_64-pc-windows-gnu build -p keel-app` + launch check: window handle created (`HasExited=False`, `HWND=984756`, debug host `RSS=56,745,984` bytes / ~54.1 MiB).
   - `bash scripts/check-rebrand.sh`: passed (`OK: rebrand check passed (0 matches).`).
+
+## Milestone M5 — Git Panel, Hunk Staging, File Tree & Lazy CodeMirror 6 Editor
+
+- **Git Engine & Hunk Patch Pipeline (`engine-git::diff`, `engine-protocol`):**
+  - Added porcelain-v2 per-file staged/unstaged/renamed/untracked/conflicted parsing (`parse_porcelain_v2_details`), bounded unified diff + hunk patch extraction (`parse_unified_diff`, capped at `1.5 MiB` / `8,000` lines), synthetic untracked file diffs, `validate_repo_relative_path`, and `git` CLI operations (`stage_file`, `unstage_file`, `discard_file`, `stage_hunk`, `unstage_hunk`, `discard_hunk`, `commit_staged`).
+  - Added `proptest` property tests and full temp-repo multi-hunk stage/unstage/discard/commit integration tests.
+- **Confined File Engine & Debounced Active-Worktree Watcher (`engine-core::files`, `engine-core::watcher`, `keel-app`):**
+  - Implemented `resolve_worktree_subpath` canonicalization + traversal/symlink escape blocking, lazy `list_worktree_dir`, bounded `read_worktree_file` (`2 MiB` cap + binary detection), and `write_worktree_file`.
+  - Replaced the 4 s frontend git polling timer with event-driven `ActiveWorktreeWatcher` (`notify-debouncer-mini`, `250 ms` debounce), watching strictly the active worktree (plus linked worktree `.git/index` / `HEAD` / `refs`) while ignoring `.git` objects, `node_modules`, `target`, `dist`, `.svelte-kit`, and `build`.
+  - Exposed Tauri commands (`watch_worktree`, `git_details`, `git_file_diff`, `git_stage_file`, `git_unstage_file`, `git_discard_file`, `git_stage_hunk`, `git_unstage_hunk`, `git_discard_hunk`, `git_commit`, `list_worktree_dir`, `read_worktree_file`, `write_worktree_file`).
+- **Frontend & Manual QA (`ui/src/`, `docs/QA.md`):**
+  - Built `GitPanel.svelte`, lazy-loaded `DiffViewer.svelte` (unified + split modes + per-hunk stage/unstage/discard with confirmation), lazy `FileExplorer.svelte` with drag-to-terminal path pasting in `TerminalPane.svelte`, and lazy-loaded `CodeEditor.svelte` (CodeMirror 6 with syntax highlighting and `Ctrl+S` save).
+  - Documented the end-to-end manual QA checklist in `docs/QA.md`.
+- **Verification commands and observed results:**
+  - `cargo fmt --all -- --check`: passed (`exit 0`).
+  - `cargo +stable-x86_64-pc-windows-gnu clippy --workspace --all-targets -- -D warnings`: passed (`0` warnings/errors).
+  - `cargo +stable-x86_64-pc-windows-gnu test --workspace`: passed (`38` tests passed, `0` failed across all crates).
+  - `node --test ui/tests/layout.test.ts`: passed (`3` tests passed, `0` failed).
+  - `pnpm --dir ui check && pnpm --dir ui build`: passed (`svelte-check`: `0 errors and 0 warnings`; `vite build`: `index` `119.34 kB` + lazy `DiffViewer` `6.11 kB` + lazy `CodeEditor` `29.21 kB` + lazy `codemirror-langs` `620.84 kB` in `2.49 s`).
+  - `cargo +stable-x86_64-pc-windows-gnu build -p keel-app` + launch check: passed (`HasExited=False`, `HWND=1049908`, debug host `RSS=56,700,928` bytes / ~54.1 MiB).
+  - `bash scripts/check-rebrand.sh`: passed (`OK: rebrand check passed (0 matches).`).

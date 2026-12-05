@@ -6,8 +6,9 @@ use std::path::PathBuf;
 
 use engine_core::Engine;
 use engine_protocol::{
-    AgentPreset, AgentStatus, EngineEvent, FanOutResult, ProjectInfo, ResourceHudSnapshot,
-    ShellOption, TerminalSessionInfo, WorktreeInfo, PROTOCOL_VERSION,
+    AgentPreset, AgentStatus, EngineEvent, FanOutResult, FileDiff, FileDocument, FileTreeEntry,
+    GitWorktreeDetails, ProjectInfo, ResourceHudSnapshot, ShellOption, TerminalSessionInfo,
+    WorktreeInfo, PROTOCOL_VERSION,
 };
 use engine_store::{app_config_dir, load_or_create_config, AppConfig};
 use mimalloc::MiMalloc;
@@ -424,6 +425,26 @@ async fn fan_out_agents(
     .map_err(|e| format!("fan-out task failed: {e}"))?
 }
 
+#[derive(Debug, Serialize)]
+struct GitCommitResult {
+    summary: String,
+    details: GitWorktreeDetails,
+}
+
+async fn run_engine_blocking<T, F>(
+    engine: Engine,
+    task_name: &'static str,
+    op: F,
+) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(Engine) -> Result<T, engine_core::EngineError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || op(engine).map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| format!("{task_name} failed: {e}"))?
+}
+
 #[tauri::command]
 fn set_notifications_muted(state: State<'_, AppState>, muted: bool) -> Result<bool, String> {
     state
@@ -431,6 +452,162 @@ fn set_notifications_muted(state: State<'_, AppState>, muted: bool) -> Result<bo
         .set_notifications_muted(muted)
         .map(|cfg| cfg.notifications_muted)
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn watch_worktree(state: State<'_, AppState>, worktree_id: Option<String>) -> Result<(), String> {
+    state
+        .engine
+        .watch_worktree(worktree_id.as_deref())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn git_details(
+    state: State<'_, AppState>,
+    worktree_id: String,
+) -> Result<GitWorktreeDetails, String> {
+    run_engine_blocking(state.engine.clone(), "git_details", move |eng| {
+        eng.git_details(&worktree_id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_file_diff(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    rel_path: String,
+    staged: bool,
+    untracked: bool,
+) -> Result<FileDiff, String> {
+    run_engine_blocking(state.engine.clone(), "git_file_diff", move |eng| {
+        eng.git_file_diff(&worktree_id, &rel_path, staged, untracked)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_stage_file(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    rel_path: String,
+) -> Result<GitWorktreeDetails, String> {
+    run_engine_blocking(state.engine.clone(), "git_stage_file", move |eng| {
+        eng.git_stage_file(&worktree_id, &rel_path)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_unstage_file(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    rel_path: String,
+) -> Result<GitWorktreeDetails, String> {
+    run_engine_blocking(state.engine.clone(), "git_unstage_file", move |eng| {
+        eng.git_unstage_file(&worktree_id, &rel_path)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_discard_file(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    rel_path: String,
+    untracked: bool,
+) -> Result<GitWorktreeDetails, String> {
+    run_engine_blocking(state.engine.clone(), "git_discard_file", move |eng| {
+        eng.git_discard_file(&worktree_id, &rel_path, untracked)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_stage_hunk(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    patch: String,
+) -> Result<GitWorktreeDetails, String> {
+    run_engine_blocking(state.engine.clone(), "git_stage_hunk", move |eng| {
+        eng.git_stage_hunk(&worktree_id, &patch)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_unstage_hunk(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    patch: String,
+) -> Result<GitWorktreeDetails, String> {
+    run_engine_blocking(state.engine.clone(), "git_unstage_hunk", move |eng| {
+        eng.git_unstage_hunk(&worktree_id, &patch)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_discard_hunk(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    patch: String,
+) -> Result<GitWorktreeDetails, String> {
+    run_engine_blocking(state.engine.clone(), "git_discard_hunk", move |eng| {
+        eng.git_discard_hunk(&worktree_id, &patch)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_commit(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    message: String,
+) -> Result<GitCommitResult, String> {
+    let (summary, details) = run_engine_blocking(state.engine.clone(), "git_commit", move |eng| {
+        eng.git_commit(&worktree_id, &message)
+    })
+    .await?;
+    Ok(GitCommitResult { summary, details })
+}
+
+#[tauri::command]
+async fn list_worktree_dir(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    rel_dir: String,
+) -> Result<Vec<FileTreeEntry>, String> {
+    run_engine_blocking(state.engine.clone(), "list_worktree_dir", move |eng| {
+        eng.list_dir(&worktree_id, &rel_dir)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn read_worktree_file(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    rel_path: String,
+) -> Result<FileDocument, String> {
+    run_engine_blocking(state.engine.clone(), "read_worktree_file", move |eng| {
+        eng.read_file(&worktree_id, &rel_path)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn write_worktree_file(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    rel_path: String,
+    content: String,
+) -> Result<FileDocument, String> {
+    run_engine_blocking(state.engine.clone(), "write_worktree_file", move |eng| {
+        eng.write_file(&worktree_id, &rel_path, &content)
+    })
+    .await
 }
 
 fn load_config_safely() -> AppConfig {
@@ -545,6 +722,19 @@ fn main() {
             launch_agent,
             fan_out_agents,
             set_notifications_muted,
+            watch_worktree,
+            git_details,
+            git_file_diff,
+            git_stage_file,
+            git_unstage_file,
+            git_discard_file,
+            git_stage_hunk,
+            git_unstage_hunk,
+            git_discard_hunk,
+            git_commit,
+            list_worktree_dir,
+            read_worktree_file,
+            write_worktree_file,
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {

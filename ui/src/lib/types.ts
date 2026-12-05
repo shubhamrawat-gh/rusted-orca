@@ -80,6 +80,76 @@ export interface FanOutResult {
   items: FanOutLaunchItem[];
 }
 
+export type GitChangeKind =
+  | 'added'
+  | 'modified'
+  | 'deleted'
+  | 'renamed'
+  | 'copied'
+  | 'untracked'
+  | 'conflicted';
+
+export interface GitFileChange {
+  path: string;
+  old_path: string | null;
+  kind: GitChangeKind;
+  staged: boolean;
+  unstaged: boolean;
+}
+
+export interface GitWorktreeDetails {
+  branch: string;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  changes: GitFileChange[];
+}
+
+export type DiffLineKind = 'context' | 'add' | 'delete';
+
+export interface DiffLine {
+  kind: DiffLineKind;
+  old_line: number | null;
+  new_line: number | null;
+  text: string;
+}
+
+export interface DiffHunk {
+  header: string;
+  old_start: number;
+  old_count: number;
+  new_start: number;
+  new_count: number;
+  patch: string;
+  lines: DiffLine[];
+}
+
+export interface FileDiff {
+  path: string;
+  old_path: string | null;
+  staged: boolean;
+  is_binary: boolean;
+  truncated: boolean;
+  hunks: DiffHunk[];
+}
+
+export interface FileTreeEntry {
+  name: string;
+  path: string;
+  abs_path: string;
+  is_dir: boolean;
+  size: number;
+}
+
+export interface FileDocument {
+  path: string;
+  abs_path: string;
+  content: string;
+  size: number;
+  truncated: boolean;
+  is_binary: boolean;
+}
+
 export interface BootstrapPayload {
   app_name: string;
   protocol_version: number;
@@ -115,5 +185,6 @@ export type EngineEvent =
       body: string;
     }
   | { kind: 'worktree_updated'; worktree: WorktreeInfo }
+  | { kind: 'git_changed'; worktree_id: string }
   | { kind: 'hud_updated'; hud: HudSnapshot }
   | { kind: 'config_reloaded' };
