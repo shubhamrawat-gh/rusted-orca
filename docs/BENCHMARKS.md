@@ -28,7 +28,7 @@ All numbers below were measured on the compiled Release LTO build (`opt-level = 
 | **Keystroke-to-echo latency** | `~25–80 ms` *(est.; 25/300 ms budget)* | `< 16 ms` (`p95`) | **`0.90 ms` (`p50`) / `16.42 ms` (`p95`)**; **`0.89 ms` (`p95`)** during flood | **Near target** *(15.6 ms OS tick tail)* |
 | **100 MiB flood (`node` ConPTY stream)** | `26` longtasks / `256 KB` pause | Responsive, bounded ring | **`115.34 MB` in `6.72 s`, ring capped at `4.00 MiB`, concurrent echo `p95 = 0.89 ms`** | **PASS** |
 | **8-terminal concurrent soak (`10 s`)** | Upstream 10% drift guard | Zero leaks / crashes | **`648` writes, `0` exits, `+56 KiB` RSS (`17.65 -> 17.70 MiB`), max buf `11.6 KiB`** | **PASS** |
-| **Packaged release executable size** | `~350–500 MB` *(est.)* | `< 30 MB` | **`11.54 MiB` (`keel-app.exe`) + `1.05 MiB` (`keel.exe`)** | **PASS** |
+| **Packaged desktop installer / executable** | `~350–500 MB` *(est.)* | `< 30 MB` | **`4.07 MiB` (`4,268,991 B`) NSIS setup / `11.54 MiB` (`keel-app.exe`) + `1.05 MiB` (`keel.exe`)** | **PASS (7.4x under)** |
 
 ---
 

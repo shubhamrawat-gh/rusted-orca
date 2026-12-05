@@ -161,3 +161,21 @@
   - `cargo +stable-x86_64-pc-windows-gnu build --workspace --release` + `cargo build --release -p engine-core --example perf_bench`: passed (`keel-app.exe` = `12,105,728` B / `11.54 MiB`; `keel.exe` = `1,103,360` B / `1.05 MiB`).
   - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bench.ps1 -SkipBuild -SoakSecs 10`: passed (`exit 0`); median startup `85 ms` window / `551 ms` IPC; standalone engine `11.53 MiB` idle, `17.41 MiB` (4 terms), `17.65 MiB` (8 terms, `+60.0 KiB`/hidden term); interactive ConPTY echo `p50 = 0.90 ms`, `p95 = 16.42 ms`; 100 MiB ConPTY flood `115.34 MB` drained in `6.72 s` capped at `4.00 MiB` (`4,194,304 B`) with concurrent echo `p95 = 0.89 ms`; `10 s` 8-terminal soak completed `648` writes with `0` exits and `+56 KiB` net engine RSS.
   - `bash scripts/check-rebrand.sh`: passed (`OK: rebrand check passed (0 matches).`).
+
+## Milestone M8 — Packaging, CI Bundling, User Guide & Final Deliverables
+
+- **Packaging & CI Configuration (`crates/app/tauri.conf.json`, `.github/workflows/ci.yml`):**
+  - Verified `tauri.conf.json` build hooks (`beforeBuildCommand: "pnpm build"`, `beforeDevCommand: "pnpm dev"`) and produced a signed/un-signed Windows NSIS desktop installer via `cargo tauri build --target x86_64-pc-windows-gnu --bundles nsis --ci`: `Keel_0.1.0_x64-setup.exe` (`4,268,991 B` / **`4.07 MiB`**).
+  - Updated `.github/workflows/ci.yml` with Node UI unit tests (`node --test ui/tests/*.test.ts`) and a cross-platform `package` matrix job (`windows-latest`, `ubuntu-latest`, `macos-latest`) building Tauri bundles + `keel` CLI on tags/manual dispatch.
+- **Documentation & Phase 2 Backlog (`README.md`, `docs/BENCHMARKS.md`, `docs/PHASE2.md`, `docs/FINAL_REPORT.md`, `THIRD_PARTY_NOTICES.md`):**
+  - Expanded [`README.md`](../README.md) with prerequisites, build/bench commands, keyboard shortcut reference, hot-reloaded TOML schema, and `keel` CLI user guide.
+  - Authored [`docs/PHASE2.md`](PHASE2.md) prioritizing deferred capabilities and WebView2 footprint optimization.
+  - Authored [`docs/FINAL_REPORT.md`](FINAL_REPORT.md) with full verified evidence, benchmark summary, and honest gap accounting.
+- **Verification commands and observed results:**
+  - `cargo +stable-x86_64-pc-windows-gnu fmt --check`: passed (`exit 0`).
+  - `cargo +stable-x86_64-pc-windows-gnu clippy --workspace --all-targets -- -D warnings`: passed (`0` warnings/errors).
+  - `cargo +stable-x86_64-pc-windows-gnu test --workspace`: passed (`41` tests passed, `0` failed across all workspace crates).
+  - `node --test ui/tests/layout.test.ts ui/tests/fuzzy.test.ts`: passed (`5` tests passed, `0` failed).
+  - `pnpm --dir ui check && pnpm --dir ui build`: passed (`svelte-check`: `0 errors and 0 warnings`; `vite build` in `3.52 s`).
+  - `cargo +stable-x86_64-pc-windows-gnu tauri build --target x86_64-pc-windows-gnu --bundles nsis --ci`: passed (`Keel_0.1.0_x64-setup.exe` = `4,268,991` B / `4.07 MiB`; patched `keel-app.exe` = `12,474,880` B / `11.90 MiB`).
+  - `bash scripts/check-rebrand.sh`: passed (`OK: rebrand check passed (0 matches).`).
