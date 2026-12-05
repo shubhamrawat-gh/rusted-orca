@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use engine_core::Engine;
+use engine_ipc::{start_ipc_server, IpcServerHandle};
 use engine_protocol::{
     AgentPreset, AgentStatus, EngineEvent, FanOutResult, FileDiff, FileDocument, FileTreeEntry,
     GitWorktreeDetails, ProjectInfo, ResourceHudSnapshot, ShellOption, TerminalSessionInfo,
@@ -19,7 +20,7 @@ use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
@@ -29,6 +30,7 @@ const REPLAY_CHUNK_BYTES: usize = 256 * 1024;
 struct AppState {
     engine: Engine,
     attach_tasks: Mutex<HashMap<String, JoinHandle<()>>>,
+    ipc_server: Mutex<Option<IpcServerHandle>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -37,6 +39,8 @@ struct BootstrapPayload {
     protocol_version: u32,
     theme: String,
     notifications_muted: bool,
+    config: AppConfig,
+    config_path: Option<String>,
     hud: ResourceHudSnapshot,
     shells: Vec<ShellOption>,
     presets: Vec<AgentPreset>,
@@ -77,11 +81,14 @@ fn get_bootstrap(state: State<'_, AppState>) -> BootstrapPayload {
         session_count = sessions.len(),
         "bootstrap requested"
     );
+    let config_path = state.engine.config_path();
     BootstrapPayload {
         app_name: "Keel",
         protocol_version: PROTOCOL_VERSION,
         theme: theme.to_string(),
         notifications_muted: cfg.notifications_muted,
+        config: cfg,
+        config_path,
         hud: state.engine.hud_snapshot(),
         shells,
         presets,
@@ -610,6 +617,32 @@ async fn write_worktree_file(
     .await
 }
 
+#[tauri::command]
+async fn list_worktree_files(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    limit: Option<usize>,
+) -> Result<Vec<FileTreeEntry>, String> {
+    let cap = limit.unwrap_or(2500);
+    run_engine_blocking(state.engine.clone(), "list_worktree_files", move |eng| {
+        eng.list_worktree_files(&worktree_id, cap)
+    })
+    .await
+}
+
+#[tauri::command]
+fn get_config(state: State<'_, AppState>) -> AppConfig {
+    state.engine.config()
+}
+
+#[tauri::command]
+fn update_config(state: State<'_, AppState>, config: AppConfig) -> Result<AppConfig, String> {
+    state
+        .engine
+        .update_config(config)
+        .map_err(|e| e.to_string())
+}
+
 fn load_config_safely() -> AppConfig {
     let Ok(dir) = app_config_dir() else {
         return AppConfig::default();
@@ -684,15 +717,31 @@ fn main() {
     };
 
     let event_engine = engine.clone();
+    let ipc_engine = engine.clone();
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             engine,
             attach_tasks: Mutex::new(HashMap::new()),
+            ipc_server: Mutex::new(None),
         })
         .setup(move |app| {
-            spawn_event_forwarder(app.handle().clone(), event_engine);
+            let handle = app.handle().clone();
+            spawn_event_forwarder(handle.clone(), event_engine);
+            tauri::async_runtime::spawn(async move {
+                match start_ipc_server(ipc_engine, None) {
+                    Ok(server) => {
+                        info!(endpoint = %server.endpoint(), "local IPC server listening");
+                        if let Some(state) = handle.try_state::<AppState>() {
+                            *state.ipc_server.lock() = Some(server);
+                        }
+                    }
+                    Err(err) => {
+                        warn!("local IPC server unavailable: {err}");
+                    }
+                }
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -735,6 +784,9 @@ fn main() {
             list_worktree_dir,
             read_worktree_file,
             write_worktree_file,
+            list_worktree_files,
+            get_config,
+            update_config,
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {

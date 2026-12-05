@@ -12,6 +12,8 @@
     focusedPaneId: string;
     isSplitRoot?: boolean;
     theme: 'dark' | 'light';
+    fontSize?: number;
+    fontFamily?: string;
     onFocusPane: (paneId: string) => void;
     onSplitPane: (paneId: string, direction: SplitDirection) => void;
     onClosePane: (paneId: string) => void;
@@ -28,6 +30,8 @@
     focusedPaneId,
     isSplitRoot = false,
     theme,
+    fontSize = 13,
+    fontFamily = "'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, monospace",
     onFocusPane,
     onSplitPane,
     onClosePane,
@@ -155,6 +159,8 @@
       <TerminalPane
         sessionId={session.id}
         {theme}
+        {fontSize}
+        {fontFamily}
         status={session.agent_status}
         visible={true}
         focused={isFocused}
@@ -184,6 +190,8 @@
         {focusedPaneId}
         isSplitRoot={true}
         {theme}
+        {fontSize}
+        {fontFamily}
         {onFocusPane}
         {onSplitPane}
         {onClosePane}
@@ -209,6 +217,8 @@
         {focusedPaneId}
         isSplitRoot={true}
         {theme}
+        {fontSize}
+        {fontFamily}
         {onFocusPane}
         {onSplitPane}
         {onClosePane}

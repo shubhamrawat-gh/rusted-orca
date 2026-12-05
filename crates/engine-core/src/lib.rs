@@ -24,12 +24,17 @@ use engine_git::{
 use engine_protocol::{
     AgentStatus, EngineEvent, FanOutLaunchItem, FanOutResult, FileDiff, FileDocument,
     FileTreeEntry, GitWorktreeDetails, ProjectInfo, ResourceHudSnapshot, RpcRequest, RpcResponse,
-    ShellOption, TerminalSessionInfo, WorktreeInfo, PROTOCOL_VERSION,
+    SessionBufferStat, ShellOption, TerminalSessionInfo, WorktreeInfo, PROTOCOL_VERSION,
 };
 use engine_pty::{AttachedStream, OutputTap, PtyEvent, PtyManager, SpawnSessionConfig};
-use engine_store::{app_config_dir, app_data_dir, save_config, AppConfig, StateStore};
+pub use engine_store::{
+    app_config_dir, app_data_dir, load_or_create_config, save_config, AppConfig, KeybindingsConfig,
+    StateStore, ThemeMode,
+};
+use notify_debouncer_mini::notify::RecommendedWatcher;
+use notify_debouncer_mini::Debouncer;
 use parking_lot::{Mutex, RwLock};
-use sysinfo::{Pid, ProcessesToUpdate, System};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use thiserror::Error;
 use tokio::sync::broadcast;
 use tracing::warn;
@@ -74,12 +79,14 @@ type TrackerMap = Arc<Mutex<HashMap<String, Arc<Mutex<AgentStatusTracker>>>>>;
 struct EngineInner {
     config: Arc<RwLock<AppConfig>>,
     config_path: Option<PathBuf>,
+    agents_path: Option<PathBuf>,
     presets: RwLock<Vec<AgentPreset>>,
     store: StateStore,
     worktrees_root: PathBuf,
     pty: Arc<PtyManager>,
     trackers: TrackerMap,
     watcher: watcher::ActiveWorktreeWatcher,
+    _config_watcher: Option<Debouncer<RecommendedWatcher>>,
     events_tx: broadcast::Sender<EngineEvent>,
     sys: Mutex<System>,
     pid: Pid,
@@ -116,17 +123,14 @@ impl Engine {
         Self::init_with_store(config, None, None, store, worktrees_root)
     }
 
-    fn init_with_store(
-        config: AppConfig,
-        config_path: Option<PathBuf>,
-        agents_path: Option<PathBuf>,
-        store: StateStore,
-        worktrees_root: PathBuf,
-    ) -> Result<Self, EngineError> {
+    fn load_effective_presets(
+        config: &AppConfig,
+        agents_path: Option<&Path>,
+    ) -> Result<Vec<AgentPreset>, EngineError> {
         let mut presets = builtin_presets();
         if let Some(path) = agents_path {
             if path.is_file() {
-                match std::fs::read_to_string(&path)
+                match std::fs::read_to_string(path)
                     .map_err(|e| engine_agents::AgentError::InvalidPreset(e.to_string()))
                     .and_then(|raw| load_presets_from_toml(&raw))
                 {
@@ -144,6 +148,17 @@ impl Engine {
         if !config.agent_presets.is_empty() {
             presets = merge_presets(presets, &config.agent_presets)?;
         }
+        Ok(presets)
+    }
+
+    fn init_with_store(
+        config: AppConfig,
+        config_path: Option<PathBuf>,
+        agents_path: Option<PathBuf>,
+        store: StateStore,
+        worktrees_root: PathBuf,
+    ) -> Result<Self, EngineError> {
+        let presets = Self::load_effective_presets(&config, agents_path.as_deref())?;
 
         let (events_tx, _) = broadcast::channel(256);
         let pty = Arc::new(PtyManager::new()?);
@@ -193,24 +208,53 @@ impl Engine {
         }
 
         let (watch_tx, watch_rx) = tokio::sync::mpsc::channel(8);
+        let (cfg_tx, cfg_rx) = tokio::sync::mpsc::channel::<()>(4);
+        let config_watcher = config_path
+            .as_deref()
+            .and_then(Path::parent)
+            .and_then(|dir| {
+                watcher::watch_config_dir(dir, move || {
+                    let _ = cfg_tx.try_send(());
+                })
+            });
+
         let pid = Pid::from_u32(std::process::id());
         let mut sys = System::new();
-        sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::Some(&[pid]),
+            true,
+            ProcessRefreshKind::nothing().with_memory().with_cpu(),
+        );
         let engine = Self {
             inner: Arc::new(EngineInner {
                 config: Arc::new(RwLock::new(config)),
                 config_path,
+                agents_path,
                 presets: RwLock::new(presets),
                 store,
                 worktrees_root,
                 pty,
                 trackers,
                 watcher: watcher::ActiveWorktreeWatcher::new(watch_tx),
+                _config_watcher: config_watcher,
                 events_tx,
                 sys: Mutex::new(sys),
                 pid,
             }),
         };
+
+        let weak_cfg = Arc::downgrade(&engine.inner);
+        let _ = std::thread::Builder::new()
+            .name("keel-cfg-watch".into())
+            .spawn(move || {
+                let mut rx = cfg_rx;
+                while rx.blocking_recv().is_some() {
+                    if let Some(inner) = weak_cfg.upgrade() {
+                        let eng = Engine { inner };
+                        let _ = eng.reload_config_from_disk();
+                    }
+                }
+            });
 
         let weak_inner = Arc::downgrade(&engine.inner);
         watcher::spawn_watch_dispatcher(
@@ -236,6 +280,52 @@ impl Engine {
 
     pub fn config(&self) -> AppConfig {
         self.inner.config.read().clone()
+    }
+
+    pub fn config_path(&self) -> Option<String> {
+        self.inner
+            .config_path
+            .as_ref()
+            .map(|p| p.to_string_lossy().into_owned())
+    }
+
+    pub fn update_config(&self, mut next: AppConfig) -> Result<AppConfig, EngineError> {
+        next.font_size = next.font_size.clamp(9, 28);
+        next.scrollback_cap_bytes = next.scrollback_cap_bytes.clamp(64 * 1024, 64 * 1024 * 1024);
+        if next.font_family.trim().is_empty() {
+            next.font_family = AppConfig::default().font_family;
+        }
+        let next_presets = Self::load_effective_presets(&next, self.inner.agents_path.as_deref())?;
+        if let Some(path) = &self.inner.config_path {
+            save_config(path, &next)?;
+        }
+        *self.inner.config.write() = next.clone();
+        *self.inner.presets.write() = next_presets;
+        let _ = self.inner.events_tx.send(EngineEvent::ConfigReloaded);
+        Ok(next)
+    }
+
+    pub fn reload_config_from_disk(&self) -> Result<AppConfig, EngineError> {
+        let Some(path) = &self.inner.config_path else {
+            return Ok(self.config());
+        };
+        let loaded = load_or_create_config(path)?;
+        let next_presets =
+            Self::load_effective_presets(&loaded, self.inner.agents_path.as_deref())?;
+        let changed = {
+            let mut guard = self.inner.config.write();
+            if *guard == loaded {
+                false
+            } else {
+                *guard = loaded.clone();
+                true
+            }
+        };
+        *self.inner.presets.write() = next_presets;
+        if changed {
+            let _ = self.inner.events_tx.send(EngineEvent::ConfigReloaded);
+        }
+        Ok(loaded)
     }
 
     pub fn presets(&self) -> Vec<AgentPreset> {
@@ -628,6 +718,15 @@ impl Engine {
     ) -> Result<Vec<FileTreeEntry>, EngineError> {
         let wt_path = self.worktree_path_by_id(worktree_id)?;
         files::list_worktree_dir(&wt_path, rel_dir)
+    }
+
+    pub fn list_worktree_files(
+        &self,
+        worktree_id: &str,
+        limit: usize,
+    ) -> Result<Vec<FileTreeEntry>, EngineError> {
+        let wt_path = self.worktree_path_by_id(worktree_id)?;
+        files::list_worktree_files_flat(&wt_path, limit)
     }
 
     pub fn read_file(
@@ -1058,17 +1157,54 @@ impl Engine {
 
     pub fn hud_snapshot(&self) -> ResourceHudSnapshot {
         let mut sys = self.inner.sys.lock();
-        sys.refresh_processes(ProcessesToUpdate::Some(&[self.inner.pid]), true);
+        sys.refresh_processes_specifics(
+            ProcessesToUpdate::All,
+            true,
+            ProcessRefreshKind::nothing().with_memory().with_cpu(),
+        );
         let (rss, cpu) = sys
             .process(self.inner.pid)
             .map(|p| (p.memory(), p.cpu_usage()))
             .unwrap_or((0, 0.0));
-        let (session_count, total_buffer_bytes) = self.inner.pty.buffer_totals();
+
+        // Sum the entire Keel process tree (Rust host + WebView2 renderers + child terminals).
+        let mut tree_pids = std::collections::HashSet::new();
+        tree_pids.insert(self.inner.pid);
+        let mut frontier = vec![self.inner.pid];
+        while let Some(parent) = frontier.pop() {
+            for (&child_pid, proc_info) in sys.processes() {
+                if proc_info.parent() == Some(parent) && tree_pids.insert(child_pid) {
+                    frontier.push(child_pid);
+                }
+            }
+        }
+        let total_tree_rss_bytes: u64 = tree_pids
+            .iter()
+            .filter_map(|pid| sys.process(*pid).map(|p| p.memory()))
+            .sum();
+
+        let sessions = self.inner.pty.list_sessions(None);
+        let session_count = sessions.len();
+        let mut total_buffer_bytes = 0usize;
+        let mut per_session_buffers = Vec::with_capacity(session_count);
+        for s in sessions {
+            total_buffer_bytes = total_buffer_bytes.saturating_add(s.buffer_bytes);
+            per_session_buffers.push(SessionBufferStat {
+                session_id: s.id,
+                worktree_id: s.worktree_id,
+                title: s.title,
+                buffer_bytes: s.buffer_bytes,
+                buffer_capacity: s.buffer_capacity,
+            });
+        }
+
         ResourceHudSnapshot {
             process_rss_bytes: rss,
+            total_tree_rss_bytes,
             process_cpu_percent: cpu,
             session_count,
             total_buffer_bytes,
+            per_session_buffers,
         }
     }
 
@@ -1092,13 +1228,27 @@ impl Engine {
                 branch,
                 base_ref,
                 label,
-            } => match self.create_worktree(&project_id, &branch, base_ref, label) {
-                Ok(worktree) => RpcResponse::WorktreeCreated { worktree },
-                Err(err) => RpcResponse::Error {
-                    code: "worktree_create_failed".into(),
-                    message: err.to_string(),
-                },
-            },
+            } => {
+                let resolved_project =
+                    match project_id {
+                        Some(pid) if !pid.trim().is_empty() => Ok(pid),
+                        _ => match self.list_projects() {
+                            Ok(list) => list.into_iter().next().map(|p| p.id).ok_or_else(|| {
+                                EngineError::NotFound("no project added yet".into())
+                            }),
+                            Err(e) => Err(e),
+                        },
+                    };
+                match resolved_project
+                    .and_then(|pid| self.create_worktree(&pid, &branch, base_ref, label))
+                {
+                    Ok(worktree) => RpcResponse::WorktreeCreated { worktree },
+                    Err(err) => RpcResponse::Error {
+                        code: "worktree_create_failed".into(),
+                        message: err.to_string(),
+                    },
+                }
+            }
             RpcRequest::WorktreeDelete { worktree_id, force } => {
                 match self.delete_worktree(&worktree_id, force) {
                     Ok(()) => RpcResponse::WorktreeDeleted { worktree_id },

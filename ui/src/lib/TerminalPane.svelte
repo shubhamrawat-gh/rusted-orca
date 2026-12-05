@@ -158,6 +158,16 @@
   });
 
   $effect(() => {
+    if (terminal) {
+      terminal.options.fontSize = fontSize;
+      terminal.options.fontFamily = fontFamily;
+      queueMicrotask(() => {
+        fitAddon?.fit();
+      });
+    }
+  });
+
+  $effect(() => {
     syncWebglVisibility(visible);
     if (visible && fitAddon && terminal) {
       queueMicrotask(() => {

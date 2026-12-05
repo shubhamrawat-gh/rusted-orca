@@ -160,6 +160,40 @@ where
         });
 }
 
+/// Watches `config.toml` / `agents.toml` for external edits with debouncing for live hot-reload.
+pub fn watch_config_dir<F>(config_dir: &Path, on_change: F) -> Option<Debouncer<RecommendedWatcher>>
+where
+    F: Fn() + Send + Sync + 'static,
+{
+    if !config_dir.is_dir() {
+        return None;
+    }
+    let callback = Arc::new(on_change);
+    let mut debouncer = new_debouncer(WATCH_DEBOUNCE, move |res: DebounceEventResult| {
+        let Ok(events) = res else {
+            return;
+        };
+        let relevant = events.iter().any(|ev| {
+            ev.path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|name| {
+                    name.eq_ignore_ascii_case("config.toml")
+                        || name.eq_ignore_ascii_case("agents.toml")
+                })
+        });
+        if relevant {
+            callback();
+        }
+    })
+    .ok()?;
+    debouncer
+        .watcher()
+        .watch(config_dir, RecursiveMode::NonRecursive)
+        .ok()?;
+    Some(debouncer)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

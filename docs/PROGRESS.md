@@ -122,3 +122,26 @@
   - `pnpm --dir ui check && pnpm --dir ui build`: passed (`svelte-check`: `0 errors and 0 warnings`; `vite build`: `index` `119.34 kB` + lazy `DiffViewer` `6.11 kB` + lazy `CodeEditor` `29.21 kB` + lazy `codemirror-langs` `620.84 kB` in `2.49 s`).
   - `cargo +stable-x86_64-pc-windows-gnu build -p keel-app` + launch check: passed (`HasExited=False`, `HWND=1049908`, debug host `RSS=56,700,928` bytes / ~54.1 MiB).
   - `bash scripts/check-rebrand.sh`: passed (`OK: rebrand check passed (0 matches).`).
+
+## Milestone M6 — Command Palette, Hot-Reloaded TOML Settings, `keel` CLI IPC & Enriched Resource HUD
+
+- **Command Palette & Fuzzy Scorer (`ui/src/lib/fuzzy.ts`, `ui/src/lib/CommandPalette.svelte`, `ui/src/App.svelte`, `engine-core::files`):**
+  - Added bounded flat worktree indexing (`list_worktree_files`, skipping `.git`, `node_modules`, `target`, `dist`, `.svelte-kit`, `build`) in `engine-core::files` and exposed it via Tauri (`list_worktree_files`).
+  - Implemented subsequence fuzzy matching (`fuzzyScore`) and keyboard shortcut matching (`matchesShortcut`) in `ui/src/lib/fuzzy.ts` plus unit tests in `ui/tests/fuzzy.test.ts`.
+  - Built `CommandPalette.svelte` (`Mod+K`) to search across commands, worktrees, live terminal sessions, agent presets, and active-worktree files with highlighted matches and keyboard navigation.
+- **Hot-Reloaded TOML Config, Keybindings & Lazy Settings UI (`engine-store`, `engine-core`, `ui/src/lib/SettingsModal.svelte`):**
+  - Extended `AppConfig` with `KeybindingsConfig` (`command_palette`, `new_tab`, `close_pane`, `split_right`, `split_down`, `zoom_pane`, `open_settings`, `toggle_git`, `toggle_files`) and reactive terminal `font_size` / `font_family` propagation in `SplitTree.svelte` + `TerminalPane.svelte`.
+  - Added debounced config directory watching (`watch_config_dir`) in `engine-core/src/watcher.rs`, emitting `EngineEvent::ConfigReloaded` when `config.toml` or `agents.toml` is edited externally, plus `get_config` / `update_config` Tauri commands and lazy-loaded `SettingsModal.svelte` (`vite` code-split chunk `5.83 kB`).
+- **`keel` CLI & Local Named-Pipe / Unix-Socket JSON-RPC (`engine-ipc`, `engine-protocol`, `crates/cli`):**
+  - Implemented newline-delimited JSON-RPC v1 framing (`RpcEnvelope`, `RpcReplyEnvelope`, `default_ipc_endpoint` supporting `KEEL_IPC_ENDPOINT`) over local Unix domain sockets and Windows named pipes (`engine-ipc::start_ipc_server` / `send_rpc_request`).
+  - Implemented full `keel` CLI subcommands (`status`, `worktree list|create|delete`, `term list|send|read`, `agent launch`, `--endpoint`, `--json`) plus an end-to-end test in `crates/cli/tests/cli_e2e.rs` spawning the real `keel` binary against a live `IpcServer`.
+- **Enriched Resource HUD (`engine-core`, `engine-protocol`, `ui/src/App.svelte`):**
+  - Extended `ResourceHudSnapshot` with `total_tree_rss_bytes` (summing Rust engine + WebView2 + child shell/agent descendants) and `per_session_buffers`, surfaced in the status bar with an interactive per-session buffer breakdown popover.
+- **Verification commands and observed results:**
+  - `cargo +stable-x86_64-pc-windows-gnu fmt --check`: passed (`exit 0`).
+  - `cargo +stable-x86_64-pc-windows-gnu clippy --workspace --all-targets -- -D warnings`: passed (`0` warnings/errors).
+  - `cargo +stable-x86_64-pc-windows-gnu test --workspace`: passed (`41` tests passed, `0` failed: `cli` `1` + `cli_e2e` `1` + `engine-agents` `11` + `engine-core` `7` + `engine-git` `10` + `engine-ipc` `2` + `engine-protocol` `1` + `engine-pty` `6` + `engine-store` `2`).
+  - `node --test ui/tests/layout.test.ts ui/tests/fuzzy.test.ts`: passed (`5` tests passed, `0` failed).
+  - `pnpm --dir ui check && pnpm --dir ui build`: passed (`svelte-check`: `0 errors and 0 warnings`; `vite build`: `index` `132.60 kB`, lazy `SettingsModal` `5.83 kB`, lazy `CodeEditor` `29.21 kB`, lazy `DiffViewer` `6.11 kB` in `2.88 s`).
+  - `cargo +stable-x86_64-pc-windows-gnu build --workspace` + live IPC check: `keel-app.exe` launched (`HasExited=False`, `HWND=1377470`, debug host `RSS=58,159,104` bytes) and `keel.exe status --json` returned live status (`protocol_version=1`, `process_rss_bytes=59,031,552`, `total_tree_rss_bytes=417,615,872`, `session_count=0`).
+  - `bash scripts/check-rebrand.sh`: passed (`OK: rebrand check passed (0 matches).`).

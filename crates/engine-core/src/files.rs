@@ -7,6 +7,14 @@ use crate::EngineError;
 
 pub const MAX_EDITOR_FILE_BYTES: usize = 2 * 1024 * 1024;
 const SKIPPED_TREE_DIRS: &[&str] = &[".git"];
+const SKIPPED_FLAT_DIRS: &[&str] = &[
+    ".git",
+    "node_modules",
+    "target",
+    "dist",
+    ".svelte-kit",
+    "build",
+];
 
 /// Canonicalizes `worktree_root` and validates `rel_path` strictly inside it (blocking traversal and symlinks).
 pub fn resolve_worktree_subpath(
@@ -204,6 +212,73 @@ pub fn write_worktree_file(
     std::fs::write(&target_path, content.as_bytes())
         .map_err(|e| EngineError::InvalidPath(e.to_string()))?;
     read_worktree_file(worktree_root, &clean_rel)
+}
+
+/// Bounded breadth-first file index for `Ctrl/Cmd+K` quick-open, skipping heavy build/vendor folders.
+pub fn list_worktree_files_flat(
+    worktree_root: &Path,
+    limit: usize,
+) -> Result<Vec<FileTreeEntry>, EngineError> {
+    let canon_root = normalize_host_path(worktree_root);
+    if !canon_root.is_dir() {
+        return Err(EngineError::InvalidPath(format!(
+            "worktree root is not a directory: {}",
+            canon_root.display()
+        )));
+    }
+    let cap = limit.clamp(1, 5000);
+    let mut out = Vec::new();
+    let mut queue = std::collections::VecDeque::new();
+    queue.push_back((canon_root.clone(), String::new()));
+
+    while let Some((dir_path, rel_prefix)) = queue.pop_front() {
+        if out.len() >= cap {
+            break;
+        }
+        let Ok(rd) = std::fs::read_dir(&dir_path) else {
+            continue;
+        };
+        let mut children: Vec<_> = rd.filter_map(Result::ok).collect();
+        children.sort_by_key(|e| e.file_name().to_string_lossy().to_ascii_lowercase());
+
+        for entry in children {
+            if out.len() >= cap {
+                break;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            let entry_path = entry.path();
+            let canon_entry = normalize_host_path(&entry_path);
+            if !canon_entry.starts_with(&canon_root) {
+                continue;
+            }
+            let rel_path = if rel_prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel_prefix}/{name}")
+            };
+            if meta.is_dir() {
+                if !SKIPPED_FLAT_DIRS
+                    .iter()
+                    .any(|d| name.eq_ignore_ascii_case(d))
+                {
+                    queue.push_back((canon_entry, rel_path));
+                }
+            } else if meta.is_file() {
+                out.push(FileTreeEntry {
+                    name,
+                    path: rel_path,
+                    abs_path: canon_entry.to_string_lossy().into_owned(),
+                    is_dir: false,
+                    size: meta.len(),
+                });
+            }
+        }
+    }
+
+    Ok(out)
 }
 
 #[cfg(test)]

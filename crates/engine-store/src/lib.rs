@@ -32,6 +32,36 @@ pub enum ThemeMode {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct KeybindingsConfig {
+    pub command_palette: String,
+    pub new_tab: String,
+    pub close_pane: String,
+    pub split_right: String,
+    pub split_down: String,
+    pub zoom_pane: String,
+    pub open_settings: String,
+    pub toggle_git: String,
+    pub toggle_files: String,
+}
+
+impl Default for KeybindingsConfig {
+    fn default() -> Self {
+        Self {
+            command_palette: "Mod+K".into(),
+            new_tab: "Mod+Shift+T".into(),
+            close_pane: "Mod+Shift+W".into(),
+            split_right: "Mod+Shift+D".into(),
+            split_down: "Mod+Shift+E".into(),
+            zoom_pane: "Mod+Shift+Z".into(),
+            open_settings: "Mod+,".into(),
+            toggle_git: "Mod+Shift+G".into(),
+            toggle_files: "Mod+Shift+B".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppConfig {
     pub theme: ThemeMode,
     pub font_family: String,
@@ -39,6 +69,7 @@ pub struct AppConfig {
     pub scrollback_cap_bytes: usize,
     pub notifications_muted: bool,
     pub default_shell: Option<String>,
+    pub keybindings: KeybindingsConfig,
     pub agent_presets: Vec<AgentPreset>,
 }
 
@@ -51,6 +82,7 @@ impl Default for AppConfig {
             scrollback_cap_bytes: 4 * 1024 * 1024,
             notifications_muted: false,
             default_shell: None,
+            keybindings: KeybindingsConfig::default(),
             agent_presets: Vec::new(),
         }
     }

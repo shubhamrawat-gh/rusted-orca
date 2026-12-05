@@ -1,10 +1,43 @@
 export type AgentStatus = 'idle' | 'working' | 'needs-input' | 'done' | 'exited';
 
+export interface SessionBufferStat {
+  session_id: string;
+  worktree_id: string;
+  title: string;
+  buffer_bytes: number;
+  buffer_capacity: number;
+}
+
 export interface HudSnapshot {
   process_rss_bytes: number;
+  total_tree_rss_bytes: number;
   process_cpu_percent: number;
   session_count: number;
   total_buffer_bytes: number;
+  per_session_buffers: SessionBufferStat[];
+}
+
+export interface KeybindingsConfig {
+  command_palette: string;
+  new_tab: string;
+  close_pane: string;
+  split_right: string;
+  split_down: string;
+  zoom_pane: string;
+  open_settings: string;
+  toggle_git: string;
+  toggle_files: string;
+}
+
+export interface AppConfig {
+  theme: 'dark' | 'light';
+  font_family: string;
+  font_size: number;
+  scrollback_cap_bytes: number;
+  notifications_muted: boolean;
+  default_shell: string | null;
+  keybindings: KeybindingsConfig;
+  agent_presets: AgentPreset[];
 }
 
 export interface ProjectInfo {
@@ -155,6 +188,8 @@ export interface BootstrapPayload {
   protocol_version: number;
   theme: 'dark' | 'light';
   notifications_muted: boolean;
+  config: AppConfig;
+  config_path: string | null;
   hud: HudSnapshot;
   shells: ShellOption[];
   presets: AgentPreset[];

@@ -5,6 +5,8 @@
   import SplitTree from './lib/SplitTree.svelte';
   import GitPanel from './lib/GitPanel.svelte';
   import FileExplorer from './lib/FileExplorer.svelte';
+  import CommandPalette, { type PaletteItem } from './lib/CommandPalette.svelte';
+  import { matchesShortcut } from './lib/fuzzy';
   import {
     buildBalancedSplitTree,
     closePane,
@@ -26,11 +28,13 @@
   import type {
     AgentPreset,
     AgentStatus,
+    AppConfig,
     BootstrapPayload,
     EngineEvent,
     FanOutResult,
     FileDiff,
     FileDocument,
+    FileTreeEntry,
     GitFileChange,
     GitWorktreeDetails,
     HudSnapshot,
@@ -39,6 +43,27 @@
     TerminalSessionInfo,
     WorktreeInfo
   } from './lib/types';
+
+  const DEFAULT_APP_CONFIG: AppConfig = {
+    theme: 'dark',
+    font_family: 'JetBrains Mono, Cascadia Code, Consolas, monospace',
+    font_size: 13,
+    scrollback_cap_bytes: 4 * 1024 * 1024,
+    notifications_muted: false,
+    default_shell: null,
+    keybindings: {
+      command_palette: 'Mod+K',
+      new_tab: 'Mod+Shift+T',
+      close_pane: 'Mod+Shift+W',
+      split_right: 'Mod+Shift+D',
+      split_down: 'Mod+Shift+E',
+      zoom_pane: 'Mod+Shift+Z',
+      open_settings: 'Mod+,',
+      toggle_git: 'Mod+Shift+G',
+      toggle_files: 'Mod+Shift+B'
+    },
+    agent_presets: []
+  };
 
   let appName = $state('Keel');
   let protocolVersion = $state(1);
@@ -73,6 +98,22 @@
     onUnstageFile: () => Promise<void>;
     onClose: () => void;
   }> | null>(null);
+  let LazySettingsModal = $state<Component<{
+    config: AppConfig;
+    configPath: string | null;
+    shells: ShellOption[];
+    saving: boolean;
+    onSave: (next: AppConfig) => Promise<void>;
+    onClose: () => void;
+  }> | null>(null);
+  let appConfig = $state<AppConfig>(structuredClone(DEFAULT_APP_CONFIG));
+  let configPath = $state<string | null>(null);
+  let showPalette = $state(false);
+  let paletteFiles = $state<FileTreeEntry[]>([]);
+  let paletteLoadingFiles = $state(false);
+  let showSettings = $state(false);
+  let settingsSaving = $state(false);
+  let showHudDetails = $state(false);
   let shells = $state<ShellOption[]>([]);
   let presets = $state<AgentPreset[]>([]);
   let selectedShellId = $state<string>('');
@@ -120,9 +161,11 @@
 
   let hud = $state<HudSnapshot>({
     process_rss_bytes: 0,
+    total_tree_rss_bytes: 0,
     process_cpu_percent: 0,
     session_count: 0,
-    total_buffer_bytes: 0
+    total_buffer_bytes: 0,
+    per_session_buffers: []
   });
   let engineOnline = $state(false);
   let lastError = $state<string | null>(null);
@@ -158,6 +201,152 @@
     activeLayout.tabs.find((t) => t.id === activeLayout.activeTabId) ??
       activeLayout.tabs[0] ??
       null
+  );
+  const paletteItems = $derived<PaletteItem[]>(
+    (() => {
+      if (!showPalette) return [];
+      const items: PaletteItem[] = [
+        {
+          id: 'cmd-new-tab',
+          category: 'Command',
+          label: 'New Terminal Tab',
+          detail: 'Open a new terminal session in the active worktree',
+          shortcut: appConfig.keybindings.new_tab,
+          run: () => spawnNewTab()
+        },
+        {
+          id: 'cmd-split-right',
+          category: 'Command',
+          label: 'Split Pane Right',
+          detail: 'Split the focused terminal pane horizontally',
+          shortcut: appConfig.keybindings.split_right,
+          run: () => splitFocusedOrTargetPane('horizontal')
+        },
+        {
+          id: 'cmd-split-down',
+          category: 'Command',
+          label: 'Split Pane Down',
+          detail: 'Split the focused terminal pane vertically',
+          shortcut: appConfig.keybindings.split_down,
+          run: () => splitFocusedOrTargetPane('vertical')
+        },
+        {
+          id: 'cmd-zoom-pane',
+          category: 'Command',
+          label: 'Toggle Zoom Focused Pane',
+          detail: 'Expand or restore the focused terminal split',
+          shortcut: appConfig.keybindings.zoom_pane,
+          run: () => toggleZoom()
+        },
+        {
+          id: 'cmd-close-pane',
+          category: 'Command',
+          label: 'Close Focused Pane',
+          detail: 'Close the currently focused terminal pane',
+          shortcut: appConfig.keybindings.close_pane,
+          run: () => {
+            if (activeTab) return closeTargetPane(activeTab.focusedPaneId);
+          }
+        },
+        {
+          id: 'cmd-toggle-git',
+          category: 'Command',
+          label: 'Toggle Git Panel',
+          detail: 'Inspect changed files, diffs, and commits',
+          shortcut: appConfig.keybindings.toggle_git,
+          run: () => toggleInspector('git')
+        },
+        {
+          id: 'cmd-toggle-files',
+          category: 'Command',
+          label: 'Toggle Files Explorer',
+          detail: 'Browse files in the active worktree',
+          shortcut: appConfig.keybindings.toggle_files,
+          run: () => toggleInspector('files')
+        },
+        {
+          id: 'cmd-fan-out',
+          category: 'Command',
+          label: 'Fan-Out Prompt to Multiple Agents',
+          detail: 'Create isolated worktrees and launch agents side by side',
+          run: () => openFanOutModal()
+        },
+        {
+          id: 'cmd-settings',
+          category: 'Command',
+          label: 'Open Settings',
+          detail: configPath ?? 'Configure theme, font, scrollback, and keybindings',
+          shortcut: appConfig.keybindings.open_settings,
+          run: () => openSettingsModal()
+        },
+        {
+          id: 'cmd-toggle-theme',
+          category: 'Command',
+          label: `Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Theme`,
+          detail: 'Toggle workspace color palette',
+          run: () => toggleTheme()
+        },
+        {
+          id: 'cmd-toggle-mute',
+          category: 'Command',
+          label: notificationsMuted ? 'Unmute Agent Notifications' : 'Mute Agent Notifications',
+          detail: 'Toggle desktop and in-app agent alerts',
+          run: () => toggleNotificationsMuted()
+        }
+      ];
+
+      const projNameById = new Map(projects.map((p) => [p.id, p.name]));
+      const orderedWorktrees = [...worktrees].sort((a, b) => {
+        const aScore = a.project_id === activeProjectId ? 0 : 1;
+        const bScore = b.project_id === activeProjectId ? 0 : 1;
+        return aScore - bScore;
+      });
+      for (const wt of orderedWorktrees) {
+        items.push({
+          id: `wt-${wt.id}`,
+          category: 'Worktree',
+          label: wt.label,
+          detail: `${projNameById.get(wt.project_id) ?? 'repo'} · ${wt.branch}`,
+          run: () => selectWorktree(wt.id)
+        });
+      }
+
+      for (const s of sessions) {
+        const wtLabel = worktreesById.get(s.worktree_id)?.label ?? 'default';
+        items.push({
+          id: `term-${s.id}`,
+          category: 'Terminal',
+          label: s.title || s.id,
+          detail: `${wtLabel} · ${statusLabel(s.agent_status)}`,
+          run: () => jumpToSession(s.worktree_id, s.id)
+        });
+      }
+
+      for (const preset of presets) {
+        items.push({
+          id: `agent-${preset.id}`,
+          category: 'Agent',
+          label: `Launch ${preset.name}`,
+          detail: preset.command,
+          run: () =>
+            preset.prompt_mode === 'none'
+              ? launchAgentInActiveWorktree(preset.id)
+              : openAgentPromptDialog(preset.id)
+        });
+      }
+
+      for (const file of paletteFiles) {
+        items.push({
+          id: `file-${file.path}`,
+          category: 'File',
+          label: file.name,
+          detail: file.path,
+          run: () => openWorktreeFile(file.path)
+        });
+      }
+
+      return items;
+    })()
   );
   const activeFanOutNode = $derived<SplitNode | null>(
     (() => {
@@ -222,12 +411,14 @@
   async function toggleNotificationsMuted(): Promise<void> {
     if (!engineOnline) {
       notificationsMuted = !notificationsMuted;
+      appConfig = { ...appConfig, notifications_muted: notificationsMuted };
       return;
     }
     try {
       notificationsMuted = await invoke<boolean>('set_notifications_muted', {
         muted: !notificationsMuted
       });
+      appConfig = { ...appConfig, notifications_muted: notificationsMuted };
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
     }
@@ -274,8 +465,18 @@
   }
 
   function toggleTheme(): void {
-    theme = theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = theme;
+    const nextTheme: 'dark' | 'light' = theme === 'dark' ? 'light' : 'dark';
+    theme = nextTheme;
+    document.documentElement.dataset.theme = nextTheme;
+    const nextConfig: AppConfig = { ...appConfig, theme: nextTheme };
+    appConfig = nextConfig;
+    if (engineOnline) {
+      void invoke<AppConfig>('update_config', { config: nextConfig })
+        .then((saved) => applyConfigSnapshot(saved))
+        .catch(() => {
+          // Keep theme updated in UI if config persistence hits transient error.
+        });
+    }
   }
 
   function schedulePersistLayout(wtKey: string, layout: WorktreeLayout, immediate = false): void {
@@ -321,6 +522,78 @@
       engineOnline = true;
     } catch {
       // Ignore outside Tauri runtime.
+    }
+  }
+
+  function applyConfigSnapshot(next: AppConfig): void {
+    appConfig = next;
+    theme = next.theme;
+    notificationsMuted = next.notifications_muted;
+    document.documentElement.dataset.theme = next.theme;
+    if (next.default_shell && shells.some((s) => s.id === next.default_shell)) {
+      selectedShellId = next.default_shell;
+    }
+  }
+
+  async function openCommandPalette(): Promise<void> {
+    showHudDetails = false;
+    showPalette = true;
+    if (!engineOnline || !activeWorktreeId) {
+      paletteFiles = [];
+      paletteLoadingFiles = false;
+      return;
+    }
+    const targetWt = activeWorktreeId;
+    paletteLoadingFiles = true;
+    try {
+      const files = await invoke<FileTreeEntry[]>('list_worktree_files', {
+        worktreeId: targetWt,
+        limit: 2500
+      });
+      if (showPalette && activeWorktreeId === targetWt) {
+        paletteFiles = files;
+      }
+    } catch {
+      paletteFiles = [];
+    } finally {
+      paletteLoadingFiles = false;
+    }
+  }
+
+  async function openSettingsModal(): Promise<void> {
+    showPalette = false;
+    showHudDetails = false;
+    if (!LazySettingsModal) {
+      const mod = await import('./lib/SettingsModal.svelte');
+      LazySettingsModal = mod.default;
+    }
+    if (engineOnline) {
+      try {
+        const latest = await invoke<AppConfig>('get_config');
+        applyConfigSnapshot(latest);
+      } catch {
+        // Keep current snapshot if fetch fails.
+      }
+    }
+    showSettings = true;
+  }
+
+  async function saveSettings(next: AppConfig): Promise<void> {
+    settingsSaving = true;
+    lastError = null;
+    try {
+      if (engineOnline) {
+        const saved = await invoke<AppConfig>('update_config', { config: next });
+        applyConfigSnapshot(saved);
+        presets = await invoke<AgentPreset[]>('list_agent_presets');
+      } else {
+        applyConfigSnapshot(next);
+      }
+      showSettings = false;
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    } finally {
+      settingsSaving = false;
     }
   }
 
@@ -1159,6 +1432,19 @@
       }
     } else if (event.kind === 'hud_updated') {
       hud = event.hud;
+    } else if (event.kind === 'config_reloaded') {
+      void (async () => {
+        try {
+          const [cfg, loadedPresets] = await Promise.all([
+            invoke<AppConfig>('get_config'),
+            invoke<AgentPreset[]>('list_agent_presets')
+          ]);
+          applyConfigSnapshot(cfg);
+          presets = loadedPresets;
+        } catch {
+          // Ignore transient errors during config file write.
+        }
+      })();
     }
   }
 
@@ -1167,24 +1453,58 @@
     let unlistenEvents: UnlistenFn | null = null;
 
     const handleGlobalKeydown = (ev: KeyboardEvent) => {
+      if (matchesShortcut(ev, appConfig.keybindings.command_palette)) {
+        ev.preventDefault();
+        if (showPalette) {
+          showPalette = false;
+        } else {
+          void openCommandPalette();
+        }
+        return;
+      }
+      if (ev.key === 'Escape') {
+        if (showSettings) {
+          ev.preventDefault();
+          showSettings = false;
+          return;
+        }
+        if (showHudDetails) {
+          ev.preventDefault();
+          showHudDetails = false;
+          return;
+        }
+      }
+      if (showPalette || showSettings) {
+        return;
+      }
+
       const mod = ev.ctrlKey || ev.metaKey;
-      if (mod && ev.shiftKey && ev.code === 'KeyT') {
+      if (matchesShortcut(ev, appConfig.keybindings.open_settings)) {
+        ev.preventDefault();
+        void openSettingsModal();
+      } else if (matchesShortcut(ev, appConfig.keybindings.new_tab)) {
         ev.preventDefault();
         void spawnNewTab();
-      } else if (mod && ev.shiftKey && ev.code === 'KeyW') {
+      } else if (matchesShortcut(ev, appConfig.keybindings.close_pane)) {
         ev.preventDefault();
         if (activeTab) {
           void closeTargetPane(activeTab.focusedPaneId);
         }
-      } else if (mod && ev.shiftKey && ev.code === 'KeyD') {
+      } else if (matchesShortcut(ev, appConfig.keybindings.split_right)) {
         ev.preventDefault();
         void splitFocusedOrTargetPane('horizontal');
-      } else if (mod && ev.shiftKey && ev.code === 'KeyE') {
+      } else if (matchesShortcut(ev, appConfig.keybindings.split_down)) {
         ev.preventDefault();
         void splitFocusedOrTargetPane('vertical');
-      } else if (mod && ev.shiftKey && ev.code === 'KeyZ') {
+      } else if (matchesShortcut(ev, appConfig.keybindings.zoom_pane)) {
         ev.preventDefault();
         toggleZoom();
+      } else if (matchesShortcut(ev, appConfig.keybindings.toggle_git)) {
+        ev.preventDefault();
+        toggleInspector('git');
+      } else if (matchesShortcut(ev, appConfig.keybindings.toggle_files)) {
+        ev.preventDefault();
+        toggleInspector('files');
       } else if (mod && ev.altKey && ev.code === 'ArrowLeft') {
         ev.preventDefault();
         navigatePane('left');
@@ -1220,19 +1540,20 @@
         if (!alive) return;
         appName = data.app_name;
         protocolVersion = data.protocol_version;
-        theme = data.theme;
-        notificationsMuted = data.notifications_muted;
+        configPath = data.config_path;
         hud = data.hud;
         shells = data.shells;
         presets = data.presets;
+        applyConfigSnapshot(data.config);
         selectedShellId =
-          data.shells.find((s) => s.is_default)?.id ?? data.shells[0]?.id ?? '';
+          data.config.default_shell && data.shells.some((s) => s.id === data.config.default_shell)
+            ? data.config.default_shell
+            : data.shells.find((s) => s.is_default)?.id ?? data.shells[0]?.id ?? '';
         projects = data.projects;
         worktrees = data.worktrees;
         sessions = data.sessions;
         savedLayoutJsonByWorktree = { ...data.layouts };
         engineOnline = true;
-        document.documentElement.dataset.theme = theme;
 
         if (data.projects.length > 0) {
           activeProjectId = data.projects[0].id;
@@ -1300,6 +1621,24 @@
         <span>{appName}</span>
       </div>
       <div class="header-actions">
+        <button
+          class="icon-btn"
+          type="button"
+          onclick={() => void openCommandPalette()}
+          title={`Command Palette (${appConfig.keybindings.command_palette})`}
+          aria-label="Open command palette"
+        >
+          Palette
+        </button>
+        <button
+          class="icon-btn"
+          type="button"
+          onclick={() => void openSettingsModal()}
+          title={`Settings (${appConfig.keybindings.open_settings})`}
+          aria-label="Open settings"
+        >
+          Settings
+        </button>
         <button
           class="icon-btn"
           class:muted-active={notificationsMuted}
@@ -1757,6 +2096,8 @@
             focusedPaneId={fanOutView.focusedPaneId}
             isSplitRoot={activeFanOutNode.kind === 'split'}
             {theme}
+            fontSize={appConfig.font_size}
+            fontFamily={appConfig.font_family}
             onFocusPane={focusPane}
             onSplitPane={(paneId, dir) => void splitFocusedOrTargetPane(dir, paneId)}
             onClosePane={(paneId) => void closeTargetPane(paneId)}
@@ -1776,6 +2117,8 @@
             focusedPaneId={activeTab.focusedPaneId}
             isSplitRoot={effectiveRenderNode.kind === 'split'}
             {theme}
+            fontSize={appConfig.font_size}
+            fontFamily={appConfig.font_family}
             onFocusPane={focusPane}
             onSplitPane={(paneId, dir) => void splitFocusedOrTargetPane(dir, paneId)}
             onClosePane={(paneId) => void closeTargetPane(paneId)}
@@ -1882,11 +2225,72 @@
     <span class="hud-sep">|</span>
     <span class="hud-item">Sessions: {hud.session_count}</span>
     <span class="hud-sep">|</span>
-    <span class="hud-item">Buffers: {formatMb(hud.total_buffer_bytes)} MiB</span>
+    <button
+      type="button"
+      class="hud-btn"
+      class:active={showHudDetails}
+      onclick={() => (showHudDetails = !showHudDetails)}
+      title="Show per-session ring buffer sizes"
+    >
+      Buffers: {formatMb(hud.total_buffer_bytes)} MiB
+    </button>
     <span class="hud-sep">|</span>
-    <span class="hud-item">RSS: {formatMb(hud.process_rss_bytes)} MiB</span>
+    <span class="hud-item" title="Rust core process RSS">
+      Engine RSS: {formatMb(hud.process_rss_bytes)} MiB
+    </span>
+    <span class="hud-sep">|</span>
+    <span class="hud-item" title="Total process tree RSS (Rust + WebView + child shells)">
+      App RSS: {formatMb(hud.total_tree_rss_bytes || hud.process_rss_bytes)} MiB
+    </span>
     <span class="hud-sep">|</span>
     <span class="hud-item">CPU: {hud.process_cpu_percent.toFixed(1)}%</span>
+    <div class="hud-spacer"></div>
+    <button
+      type="button"
+      class="hud-btn"
+      onclick={() => void openCommandPalette()}
+      title="Command Palette"
+    >
+      {appConfig.keybindings.command_palette} Palette
+    </button>
+    <button
+      type="button"
+      class="hud-btn"
+      onclick={() => void openSettingsModal()}
+      title="Open Settings"
+    >
+      {appConfig.keybindings.open_settings} Settings
+    </button>
+
+    {#if showHudDetails}
+      <div class="hud-popover" role="dialog" aria-label="Per-session buffer breakdown">
+        <div class="hud-popover-head">
+          <strong>Session Buffers ({hud.per_session_buffers.length})</strong>
+          <button
+            type="button"
+            class="banner-dismiss"
+            aria-label="Close buffer breakdown"
+            onclick={() => (showHudDetails = false)}
+          >
+            ×
+          </button>
+        </div>
+        {#if hud.per_session_buffers.length === 0}
+          <p class="hud-popover-empty">No active PTY sessions.</p>
+        {:else}
+          <ul class="hud-popover-list">
+            {#each hud.per_session_buffers as stat (stat.session_id)}
+              <li>
+                <span class="hud-stat-title">{stat.title || stat.session_id}</span>
+                <span class="hud-stat-size">
+                  {Math.round(stat.buffer_bytes / 1024)} / {Math.round(stat.buffer_capacity / 1024)} KiB
+                </span>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
   </footer>
 </div>
 
@@ -2096,6 +2500,25 @@
   </div>
 {/if}
 
+{#if showPalette}
+  <CommandPalette
+    items={paletteItems}
+    loadingFiles={paletteLoadingFiles}
+    onClose={() => (showPalette = false)}
+  />
+{/if}
+
+{#if showSettings && LazySettingsModal}
+  <LazySettingsModal
+    config={appConfig}
+    {configPath}
+    {shells}
+    saving={settingsSaving}
+    onSave={saveSettings}
+    onClose={() => (showSettings = false)}
+  />
+{/if}
+
 <style>
   :global(html, body, #app) {
     margin: 0;
@@ -2156,6 +2579,7 @@
   }
 
   .statusbar {
+    position: relative;
     grid-row: 2;
     grid-column: 1 / -1;
     background: var(--bg-surface);
@@ -2167,6 +2591,86 @@
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     color: var(--text-secondary);
+  }
+
+  .hud-spacer {
+    flex: 1;
+  }
+
+  .hud-btn {
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    padding: 1px 6px;
+    cursor: pointer;
+  }
+
+  .hud-btn:hover,
+  .hud-btn.active {
+    background: var(--bg-active);
+    color: var(--text-primary);
+    border-color: var(--border-subtle);
+  }
+
+  .hud-popover {
+    position: absolute;
+    bottom: calc(var(--statusbar-height) + 6px);
+    left: var(--space-3);
+    z-index: 45;
+    width: min(360px, 90vw);
+    max-height: 260px;
+    overflow: auto;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-floating);
+    padding: var(--space-2);
+  }
+
+  .hud-popover-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    color: var(--text-primary);
+  }
+
+  .hud-popover-empty {
+    margin: 4px 0;
+    color: var(--text-muted);
+  }
+
+  .hud-popover-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .hud-popover-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 4px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+  }
+
+  .hud-stat-title {
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .hud-stat-size {
+    color: var(--text-muted);
+    flex-shrink: 0;
   }
 
   .pane-header,

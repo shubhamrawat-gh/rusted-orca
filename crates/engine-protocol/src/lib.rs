@@ -216,12 +216,71 @@ pub struct ShellOption {
     pub is_default: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionBufferStat {
+    pub session_id: String,
+    pub worktree_id: String,
+    pub title: String,
+    pub buffer_bytes: usize,
+    pub buffer_capacity: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ResourceHudSnapshot {
     pub process_rss_bytes: u64,
+    #[serde(default)]
+    pub total_tree_rss_bytes: u64,
     pub process_cpu_percent: f32,
     pub session_count: usize,
     pub total_buffer_bytes: usize,
+    #[serde(default)]
+    pub per_session_buffers: Vec<SessionBufferStat>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RpcEnvelope {
+    pub protocol_version: u32,
+    pub id: u64,
+    pub request: RpcRequest,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RpcReplyEnvelope {
+    pub protocol_version: u32,
+    pub id: u64,
+    pub response: RpcResponse,
+}
+
+/// Returns the user-scoped local socket / named-pipe endpoint (honoring `KEEL_IPC_ENDPOINT`).
+pub fn default_ipc_endpoint() -> String {
+    if let Ok(explicit) = std::env::var("KEEL_IPC_ENDPOINT") {
+        let trimmed = explicit.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    #[cfg(windows)]
+    {
+        let user = std::env::var("USERNAME").unwrap_or_else(|_| "user".into());
+        format!(r"\\.\pipe\keel-{}", sanitize_ipc_component(&user))
+    }
+    #[cfg(not(windows))]
+    {
+        let base = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let user = std::env::var("USER").unwrap_or_else(|_| "user".into());
+        base.join(format!("keel-{}.sock", sanitize_ipc_component(&user)))
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+fn sanitize_ipc_component(input: &str) -> String {
+    input
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -232,7 +291,8 @@ pub enum RpcRequest {
         project_id: Option<String>,
     },
     WorktreeCreate {
-        project_id: String,
+        #[serde(default)]
+        project_id: Option<String>,
         branch: String,
         base_ref: Option<String>,
         label: Option<String>,
@@ -341,13 +401,19 @@ mod tests {
     #[test]
     fn rpc_round_trip() {
         let req = RpcRequest::WorktreeCreate {
-            project_id: "proj-1".into(),
+            project_id: Some("proj-1".into()),
             branch: "feat/test".into(),
             base_ref: Some("main".into()),
             label: None,
         };
-        let encoded = serde_json::to_string(&req).expect("serialize request");
-        let decoded: RpcRequest = serde_json::from_str(&encoded).expect("deserialize request");
-        assert_eq!(req, decoded);
+        let env = RpcEnvelope {
+            protocol_version: PROTOCOL_VERSION,
+            id: 1,
+            request: req.clone(),
+        };
+        let encoded = serde_json::to_string(&env).expect("serialize request");
+        let decoded: RpcEnvelope = serde_json::from_str(&encoded).expect("deserialize request");
+        assert_eq!(decoded.request, req);
+        assert!(!default_ipc_endpoint().is_empty());
     }
 }

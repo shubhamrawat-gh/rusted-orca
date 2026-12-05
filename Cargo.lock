@@ -624,8 +624,14 @@ name = "cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "engine-core",
+ "engine-ipc",
  "engine-protocol",
+ "engine-store",
  "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -1114,9 +1120,11 @@ dependencies = [
  "engine-core",
  "engine-protocol",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
