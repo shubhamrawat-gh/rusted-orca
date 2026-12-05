@@ -2,11 +2,13 @@
   import Self from './SplitTree.svelte';
   import TerminalPane from './TerminalPane.svelte';
   import { clampSplitRatio, type SplitDirection, type SplitNode } from './layout';
-  import type { TerminalSessionInfo } from './types';
+  import type { AgentStatus, TerminalSessionInfo, WorktreeInfo } from './types';
 
   interface Props {
     node: SplitNode;
     sessionsById: ReadonlyMap<string, TerminalSessionInfo>;
+    worktreesById?: ReadonlyMap<string, WorktreeInfo>;
+    showWorktreeBadge?: boolean;
     focusedPaneId: string;
     isSplitRoot?: boolean;
     theme: 'dark' | 'light';
@@ -21,6 +23,8 @@
   let {
     node,
     sessionsById,
+    worktreesById,
+    showWorktreeBadge = false,
     focusedPaneId,
     isSplitRoot = false,
     theme,
@@ -31,6 +35,21 @@
     onRatioChange,
     onTitleChange
   }: Props = $props();
+
+  function statusLabel(status: AgentStatus): string {
+    switch (status) {
+      case 'working':
+        return 'Working';
+      case 'needs-input':
+        return 'Needs input';
+      case 'done':
+        return 'Done';
+      case 'exited':
+        return 'Exited';
+      default:
+        return 'Idle';
+    }
+  }
 
   let splitContainerEl: HTMLDivElement | undefined = $state();
   let dragging = $state(false);
@@ -71,12 +90,26 @@
 
 {#if node.kind === 'leaf'}
   {@const session = sessionsById.get(node.sessionId)}
+  {@const wt = session ? worktreesById?.get(session.worktree_id) : undefined}
   {@const isFocused = node.paneId === focusedPaneId}
   <div
     class="split-leaf"
     class:focused={isFocused && isSplitRoot}
     class:multi={isSplitRoot}
   >
+    {#if session && (session.agent_preset || showWorktreeBadge || isSplitRoot)}
+      <div class="pane-header-bar">
+        <span class={`agent-pill status-${session.agent_status}`}>
+          <span class="agent-dot" aria-hidden="true"></span>
+          <span>{statusLabel(session.agent_status)}</span>
+        </span>
+        <span class="pane-title">{session.title}</span>
+        {#if showWorktreeBadge && wt}
+          <span class="pane-branch" title={wt.path}>{wt.branch}</span>
+        {/if}
+      </div>
+    {/if}
+
     <div class="pane-toolbar" role="toolbar" aria-label="Pane actions">
       <button
         type="button"
@@ -146,6 +179,8 @@
       <Self
         node={node.first}
         {sessionsById}
+        {worktreesById}
+        {showWorktreeBadge}
         {focusedPaneId}
         isSplitRoot={true}
         {theme}
@@ -169,6 +204,8 @@
       <Self
         node={node.second}
         {sessionsById}
+        {worktreesById}
+        {showWorktreeBadge}
         {focusedPaneId}
         isSplitRoot={true}
         {theme}
@@ -298,5 +335,87 @@
     place-items: center;
     color: var(--text-muted);
     font-size: var(--text-sm);
+  }
+
+  .pane-header-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: var(--text-2xs);
+    font-family: var(--font-mono);
+    color: var(--text-secondary);
+    min-height: 20px;
+    padding-right: 78px;
+  }
+
+  .pane-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-primary);
+  }
+
+  .pane-branch {
+    color: var(--accent);
+    background: var(--accent-muted);
+    padding: 0 5px;
+    border-radius: var(--radius-sm);
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .agent-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 5px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-elevated);
+    font-size: var(--text-2xs);
+    flex-shrink: 0;
+  }
+
+  .agent-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--status-idle);
+  }
+
+  .agent-pill.status-working {
+    color: var(--status-working);
+    border-color: color-mix(in srgb, var(--status-working) 45%, transparent);
+  }
+
+  .agent-pill.status-working .agent-dot {
+    background: var(--status-working);
+  }
+
+  .agent-pill.status-needs-input {
+    color: var(--status-needs-input);
+    border-color: color-mix(in srgb, var(--status-needs-input) 55%, transparent);
+  }
+
+  .agent-pill.status-needs-input .agent-dot {
+    background: var(--status-needs-input);
+  }
+
+  .agent-pill.status-done {
+    color: var(--status-done);
+    border-color: color-mix(in srgb, var(--status-done) 50%, transparent);
+  }
+
+  .agent-pill.status-done .agent-dot {
+    background: var(--status-done);
+  }
+
+  .agent-pill.status-exited {
+    color: var(--text-muted);
   }
 </style>

@@ -1,5 +1,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -24,6 +26,56 @@ pub enum AgentStatus {
     NeedsInput,
     Done,
     Exited,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum PromptMode {
+    #[default]
+    Positional,
+    Flag,
+    Stdin,
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentPreset {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default = "default_preset_icon")]
+    pub icon: String,
+    #[serde(default)]
+    pub prompt_mode: PromptMode,
+    #[serde(default)]
+    pub prompt_flag: Option<String>,
+    #[serde(default)]
+    pub working_patterns: Vec<String>,
+    #[serde(default)]
+    pub needs_input_patterns: Vec<String>,
+    #[serde(default)]
+    pub done_patterns: Vec<String>,
+}
+
+fn default_preset_icon() -> String {
+    "terminal".into()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FanOutLaunchItem {
+    pub preset_id: String,
+    pub worktree: WorktreeInfo,
+    pub session: TerminalSessionInfo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FanOutResult {
+    pub prompt: String,
+    pub items: Vec<FanOutLaunchItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,6 +226,15 @@ pub enum EngineEvent {
         previous: AgentStatus,
         current: AgentStatus,
         title: String,
+        #[serde(default)]
+        notification_body: Option<String>,
+    },
+    AgentNotification {
+        session_id: String,
+        worktree_id: String,
+        status: AgentStatus,
+        title: String,
+        body: String,
     },
     WorktreeUpdated {
         worktree: WorktreeInfo,

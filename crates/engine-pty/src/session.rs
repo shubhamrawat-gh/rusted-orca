@@ -27,7 +27,10 @@ pub const PTY_COALESCE_WINDOW: Duration = Duration::from_millis(8);
 /// Bounded subscriber channel depth in frames (~1 MiB worst case).
 pub const PTY_SUBSCRIBER_QUEUE_DEPTH: usize = 16;
 
-#[derive(Debug, Clone)]
+/// Optional synchronous byte observer invoked on PTY reader chunks for low-overhead status tracking.
+pub type OutputTap = Arc<dyn Fn(&[u8]) + Send + Sync>;
+
+#[derive(Clone)]
 pub struct SpawnSessionConfig {
     pub id: Option<String>,
     pub worktree_id: String,
@@ -40,6 +43,25 @@ pub struct SpawnSessionConfig {
     pub rows: u16,
     pub scrollback_cap_bytes: usize,
     pub agent_preset: Option<String>,
+    pub output_tap: Option<OutputTap>,
+}
+
+impl std::fmt::Debug for SpawnSessionConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpawnSessionConfig")
+            .field("id", &self.id)
+            .field("worktree_id", &self.worktree_id)
+            .field("title", &self.title)
+            .field("cwd", &self.cwd)
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("cols", &self.cols)
+            .field("rows", &self.rows)
+            .field("scrollback_cap_bytes", &self.scrollback_cap_bytes)
+            .field("agent_preset", &self.agent_preset)
+            .field("has_output_tap", &self.output_tap.is_some())
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -353,8 +375,9 @@ impl PtyManager {
             })
             .map_err(|e| PtyError::Pty(e.to_string()))?;
 
-        let mut cmd = CommandBuilder::new(&cfg.program);
-        cmd.args(&cfg.args);
+        let (resolved_program, resolved_args) = resolve_spawn_invocation(&cfg.program, &cfg.args);
+        let mut cmd = CommandBuilder::new(&resolved_program);
+        cmd.args(&resolved_args);
         cmd.cwd(&cfg.cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
@@ -413,6 +436,7 @@ impl PtyManager {
 
         let reader_session = Arc::clone(&session);
         let reader_id = session_id.clone();
+        let output_tap = cfg.output_tap;
         std::thread::Builder::new()
             .name(format!("keel-pty-rd-{:.8}", session_id))
             .spawn(move || {
@@ -439,10 +463,18 @@ impl PtyManager {
                                             let _ = writer.write_all(b"\x1b[1;1R");
                                             let _ = writer.flush();
                                         }
+                                        if let Some(tap) = &output_tap {
+                                            if !stripped.is_empty() {
+                                                tap(&stripped);
+                                            }
+                                        }
                                         reader_session.output.push_output(&stripped);
                                         continue;
                                     }
                                 }
+                            }
+                            if let Some(tap) = &output_tap {
+                                tap(&buf[..n]);
                             }
                             reader_session.output.push_output(&buf[..n]);
                         }
@@ -590,6 +622,20 @@ impl PtyManager {
         Ok(session.info())
     }
 
+    pub fn set_agent_status(&self, session_id: &str, status: AgentStatus) {
+        if let Ok(session) = self.get_session(session_id) {
+            session.meta.lock().agent_status = status;
+        }
+    }
+
+    pub fn set_title(&self, session_id: &str, title: String) {
+        if let Ok(session) = self.get_session(session_id) {
+            if !title.trim().is_empty() {
+                session.meta.lock().title = title;
+            }
+        }
+    }
+
     pub fn list_sessions(&self, worktree_id: Option<&str>) -> Vec<TerminalSessionInfo> {
         let sessions = self.sessions.read();
         sessions
@@ -617,6 +663,69 @@ impl PtyManager {
             .cloned()
             .ok_or_else(|| PtyError::NotFound(session_id.to_string()))
     }
+}
+
+fn resolve_spawn_invocation(program: &str, args: &[String]) -> (String, Vec<String>) {
+    #[cfg(windows)]
+    {
+        if let Some(resolved) = find_windows_command(program) {
+            let is_batch = resolved
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+            if is_batch {
+                let comspec = std::env::var_os("ComSpec")
+                    .or_else(|| std::env::var_os("COMSPEC"))
+                    .map(PathBuf::from)
+                    .filter(|p| crate::shells::is_real_executable(p))
+                    .unwrap_or_else(|| PathBuf::from(r"C:\Windows\System32\cmd.exe"));
+                let mut wrapped = Vec::with_capacity(args.len() + 3);
+                wrapped.push("/d".into());
+                wrapped.push("/c".into());
+                wrapped.push(resolved.to_string_lossy().into_owned());
+                wrapped.extend(args.iter().cloned());
+                return (comspec.to_string_lossy().into_owned(), wrapped);
+            }
+            return (resolved.to_string_lossy().into_owned(), args.to_vec());
+        }
+    }
+    (program.to_string(), args.to_vec())
+}
+
+#[cfg(windows)]
+fn find_windows_command(program: &str) -> Option<PathBuf> {
+    let direct = PathBuf::from(program);
+    if direct.components().count() > 1 {
+        if crate::shells::is_real_executable(&direct) {
+            return Some(direct);
+        }
+        return None;
+    }
+
+    let path_var = std::env::var_os("PATH")?;
+    let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+    let exts: Vec<String> = pathext
+        .split(';')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+
+    for dir in std::env::split_paths(&path_var) {
+        let exact = dir.join(program);
+        if crate::shells::is_real_executable(&exact) {
+            return Some(exact);
+        }
+        if direct.extension().is_none() {
+            for ext in &exts {
+                let with_ext = dir.join(format!("{program}{ext}"));
+                if crate::shells::is_real_executable(&with_ext) {
+                    return Some(with_ext);
+                }
+            }
+        }
+    }
+    None
 }
 
 #[cfg(windows)]
@@ -695,6 +804,7 @@ mod tests {
                 rows: 24,
                 scrollback_cap_bytes: 64 * 1024,
                 agent_preset: None,
+                output_tap: None,
             })
             .expect("spawn pty");
 

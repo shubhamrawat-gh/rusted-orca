@@ -6,8 +6,8 @@ use std::path::PathBuf;
 
 use engine_core::Engine;
 use engine_protocol::{
-    EngineEvent, ProjectInfo, ResourceHudSnapshot, ShellOption, TerminalSessionInfo, WorktreeInfo,
-    PROTOCOL_VERSION,
+    AgentPreset, AgentStatus, EngineEvent, FanOutResult, ProjectInfo, ResourceHudSnapshot,
+    ShellOption, TerminalSessionInfo, WorktreeInfo, PROTOCOL_VERSION,
 };
 use engine_store::{app_config_dir, load_or_create_config, AppConfig};
 use mimalloc::MiMalloc;
@@ -17,6 +17,7 @@ use tauri::async_runtime::JoinHandle;
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_notification::NotificationExt;
 use tracing::{error, info};
 
 #[global_allocator]
@@ -34,8 +35,10 @@ struct BootstrapPayload {
     app_name: &'static str,
     protocol_version: u32,
     theme: String,
+    notifications_muted: bool,
     hud: ResourceHudSnapshot,
     shells: Vec<ShellOption>,
+    presets: Vec<AgentPreset>,
     projects: Vec<ProjectInfo>,
     worktrees: Vec<WorktreeInfo>,
     sessions: Vec<TerminalSessionInfo>,
@@ -60,12 +63,14 @@ fn get_bootstrap(state: State<'_, AppState>) -> BootstrapPayload {
         engine_store::ThemeMode::Light => "light",
     };
     let shells = state.engine.list_shells();
+    let presets = state.engine.presets();
     let projects = state.engine.list_projects().unwrap_or_default();
     let worktrees = state.engine.list_worktrees(None).unwrap_or_default();
     let sessions = state.engine.list_terminals(None);
     let layouts = state.engine.list_layouts().unwrap_or_default();
     info!(
         shell_count = shells.len(),
+        preset_count = presets.len(),
         project_count = projects.len(),
         worktree_count = worktrees.len(),
         session_count = sessions.len(),
@@ -75,8 +80,10 @@ fn get_bootstrap(state: State<'_, AppState>) -> BootstrapPayload {
         app_name: "Keel",
         protocol_version: PROTOCOL_VERSION,
         theme: theme.to_string(),
+        notifications_muted: cfg.notifications_muted,
         hud: state.engine.hud_snapshot(),
         shells,
+        presets,
         projects,
         worktrees,
         sessions,
@@ -373,6 +380,59 @@ fn save_worktree_layout(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn list_agent_presets(state: State<'_, AppState>) -> Vec<AgentPreset> {
+    state.engine.presets()
+}
+
+#[tauri::command]
+async fn launch_agent(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    preset_id: String,
+    prompt: Option<String>,
+    cols: u16,
+    rows: u16,
+) -> Result<TerminalSessionInfo, String> {
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .launch_agent(&worktree_id, &preset_id, prompt, cols, rows)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("launch task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn fan_out_agents(
+    state: State<'_, AppState>,
+    project_id: String,
+    preset_ids: Vec<String>,
+    prompt: String,
+    base_ref: Option<String>,
+    cols: u16,
+    rows: u16,
+) -> Result<FanOutResult, String> {
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .fan_out_agents(&project_id, preset_ids, prompt, base_ref, cols, rows)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("fan-out task failed: {e}"))?
+}
+
+#[tauri::command]
+fn set_notifications_muted(state: State<'_, AppState>, muted: bool) -> Result<bool, String> {
+    state
+        .engine
+        .set_notifications_muted(muted)
+        .map(|cfg| cfg.notifications_muted)
+        .map_err(|e| e.to_string())
+}
+
 fn load_config_safely() -> AppConfig {
     let Ok(dir) = app_config_dir() else {
         return AppConfig::default();
@@ -386,12 +446,38 @@ fn spawn_event_forwarder(app_handle: tauri::AppHandle, engine: Engine) {
         loop {
             match rx.recv().await {
                 Ok(event) => {
-                    if let EngineEvent::SessionClosed { ref session_id, .. } = event {
-                        if let Some(state) = app_handle.try_state::<AppState>() {
-                            if let Some(task) = state.attach_tasks.lock().remove(session_id) {
-                                task.abort();
+                    match &event {
+                        EngineEvent::SessionClosed { session_id, .. } => {
+                            if let Some(state) = app_handle.try_state::<AppState>() {
+                                if let Some(task) = state.attach_tasks.lock().remove(session_id) {
+                                    task.abort();
+                                }
                             }
                         }
+                        EngineEvent::AgentNotification {
+                            status,
+                            title,
+                            body,
+                            ..
+                        } => {
+                            let prefix = match status {
+                                AgentStatus::NeedsInput => "Needs Input",
+                                AgentStatus::Done => "Agent Finished",
+                                _ => "Keel",
+                            };
+                            let notif_title = if title.trim().is_empty() {
+                                format!("Keel: {prefix}")
+                            } else {
+                                format!("{prefix} — {title}")
+                            };
+                            let _ = app_handle
+                                .notification()
+                                .builder()
+                                .title(notif_title)
+                                .body(body.clone())
+                                .show();
+                        }
+                        _ => {}
                     }
                     let _ = app_handle.emit("keel://engine-event", event);
                 }
@@ -455,6 +541,10 @@ fn main() {
             detach_terminal,
             close_terminal,
             save_worktree_layout,
+            list_agent_presets,
+            launch_agent,
+            fan_out_agents,
+            set_notifications_muted,
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {

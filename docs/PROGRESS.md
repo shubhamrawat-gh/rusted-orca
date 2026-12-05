@@ -78,3 +78,26 @@
   - `cargo +stable-x86_64-pc-windows-gnu clippy --workspace --all-targets -- -D warnings`: passed (`0` warnings/errors).
   - `cargo +stable-x86_64-pc-windows-gnu test --workspace`: passed (`22` workspace unit/integration tests passed, `0` failed, incl. SQLite `layouts` round-trip & cascading cleanup).
   - `bash scripts/check-rebrand.sh` (via Git Bash): passed (`OK: rebrand check passed (0 matches).`).
+
+## Milestone M4 — Agent Launcher, Fan-Out, Status Tracking & Notifications
+
+- **`rust-anything` port #4 (`osc_title`) + idiomatic status engine (`engine-agents`):**
+  - Ported `osc-title-extraction.ts` via `--kind wasm` (`642` recorded cases, `95%` line coverage, `642/642` exact, `0` warnings, `0` unsafe) into `crates/engine-agents/src/osc_title.rs` with fixtures archived in `tests/fixtures/recorded/osc_title/cases.jsonl` and extended for OSC `9`/`777` notifications.
+  - Shipped TOML-defined built-in presets in `crates/engine-agents/presets.toml` (`claude`, `codex`, `gemini`, `cursor`, `opencode`, `aider`, `shell`) supporting `env`, `icon`, `prompt_mode`/`prompt_flag`, per-preset status regexes, and user overrides via `config.toml` (`[[agent_presets]]`) or `agents.toml`.
+  - Implemented `AgentStatusTracker` (`crates/engine-agents/src/status.rs`) tracking `idle | working | needs-input | done | exited`, standalone `BEL`, OSC title glyphs/spinners, OSC `9`/`777`, ANSI-stripped visible lines, post-transition tail clearing (preventing stale permission text re-triggers), and `proptest` property tests.
+  - Added deterministic collision-free fan-out branch planning (`plan_fanout_worktrees`) in `crates/engine-agents/src/lib.rs`.
+- **Engine, PTY Hook, Windows `.cmd` Shim & Native Notifications (`engine-pty`, `engine-core`, `keel-app`):**
+  - Added low-overhead `OutputTap` hook and Windows `.cmd`/`.bat` `ComSpec` argument-array invocation in `engine-pty/src/session.rs`.
+  - Wired `Engine::launch_agent`, `Engine::fan_out_agents`, `Engine::set_notifications_muted`, real-time `AgentStatusChanged` / single-fire `AgentNotification` events, and `RpcRequest::AgentLaunch` in `crates/engine-core/src/lib.rs`.
+  - Added `tests/fixtures/fake_agent.mjs` plus integration tests exercising every transition (`Idle -> Working -> NeedsInput -> Working -> Done -> Exited`), single-notification-per-transition guarantees, mute suppression, and isolated multi-worktree fan-out.
+  - Exposed Tauri commands (`list_agent_presets`, `launch_agent`, `fan_out_agents`, `set_notifications_muted`) and native desktop notification dispatch via `tauri-plugin-notification` in `crates/app/src/main.rs`.
+- **Frontend (`ui/src/App.svelte`, `ui/src/lib/SplitTree.svelte`, `ui/src/lib/layout.ts`):**
+  - Added one-click sidebar agent preset launcher (plus `"With Prompt"` modal), `⚡ Fan-Out` modal launching N chosen agents into N new worktrees and rendering all N sessions side by side via `buildBalancedSplitTree`, per-worktree/per-pane semantic status badges, clickable agent chips, mute toggle, and in-app notification toasts.
+- **Verification commands and observed results:**
+  - `cargo fmt --all -- --check`: passed (`exit 0`).
+  - `cargo +stable-x86_64-pc-windows-gnu clippy --workspace --all-targets -- -D warnings`: passed (`0` warnings/errors).
+  - `cargo +stable-x86_64-pc-windows-gnu test --workspace`: passed (`32` tests passed, `0` failed across all workspace crates, incl. fake-agent transition/notification & fan-out PTY integration tests).
+  - `node --test ui/tests/layout.test.ts`: passed (`3` tests passed, `0` failed).
+  - `pnpm --dir ui check && pnpm --dir ui build`: passed (`svelte-check`: `0 errors and 0 warnings`; `vite build`: `103.99 kB` app JS + `481.81 kB` split `xterm` chunk + `28.51 kB` CSS in `3.54 s`).
+  - `cargo +stable-x86_64-pc-windows-gnu build -p keel-app` + launch check: window handle created (`HasExited=False`, `HWND=984756`, debug host `RSS=56,745,984` bytes / ~54.1 MiB).
+  - `bash scripts/check-rebrand.sh`: passed (`OK: rebrand check passed (0 matches).`).

@@ -4,12 +4,14 @@
   import { listen, type UnlistenFn } from '@tauri-apps/api/event';
   import SplitTree from './lib/SplitTree.svelte';
   import {
+    buildBalancedSplitTree,
     closePane,
     collectPaneRects,
     collectSessionIds,
     createSinglePaneTab,
     findSpatialNeighbor,
     nextLayoutId,
+    pruneDeadSessions,
     reconcileLayoutWithSessions,
     splitPane,
     updateSplitRatio,
@@ -20,8 +22,11 @@
     type WorktreeLayout
   } from './lib/layout';
   import type {
+    AgentPreset,
+    AgentStatus,
     BootstrapPayload,
     EngineEvent,
+    FanOutResult,
     HudSnapshot,
     ProjectInfo,
     ShellOption,
@@ -32,8 +37,10 @@
   let appName = $state('Keel');
   let protocolVersion = $state(1);
   let theme = $state<'dark' | 'light'>('dark');
+  let notificationsMuted = $state(false);
   let showGitPanel = $state(false);
   let shells = $state<ShellOption[]>([]);
+  let presets = $state<AgentPreset[]>([]);
   let selectedShellId = $state<string>('');
   let projects = $state<ProjectInfo[]>([]);
   let worktrees = $state<WorktreeInfo[]>([]);
@@ -42,6 +49,40 @@
   let sessions = $state<TerminalSessionInfo[]>([]);
   let layoutsByWorktree = $state<Record<string, WorktreeLayout>>({});
   let savedLayoutJsonByWorktree: Record<string, string> = {};
+
+  interface FanOutWorkspaceView {
+    id: string;
+    prompt: string;
+    root: SplitNode;
+    focusedPaneId: string;
+    zoomedPaneId: string | null;
+  }
+
+  interface InAppToast {
+    id: string;
+    sessionId: string;
+    worktreeId: string;
+    status: AgentStatus;
+    title: string;
+    body: string;
+  }
+
+  let fanOutView = $state<FanOutWorkspaceView | null>(null);
+  let showFanOutActive = $state(false);
+  let toasts = $state<InAppToast[]>([]);
+
+  // Agent launch & fan-out modal states
+  let showAgentPromptModal = $state(false);
+  let agentPromptPresetId = $state('claude');
+  let agentPromptText = $state('');
+  let launchingAgent = $state(false);
+
+  let showFanOutModal = $state(false);
+  let fanOutPrompt = $state('');
+  let fanOutSelectedIds = $state<string[]>(['claude', 'codex', 'gemini']);
+  let fanOutBaseBranch = $state('');
+  let fanOutBranches = $state<string[]>([]);
+  let launchingFanOut = $state(false);
 
   let hud = $state<HudSnapshot>({
     process_rss_bytes: 0,
@@ -75,6 +116,7 @@
     worktrees.find((w) => w.id === activeWorktreeId) ?? null
   );
   const sessionsById = $derived(new Map(sessions.map((s) => [s.id, s])));
+  const worktreesById = $derived(new Map(worktrees.map((w) => [w.id, w])));
   const activeLayout = $derived<WorktreeLayout>(
     layoutsByWorktree[currentWorktreeKey] ?? { tabs: [], activeTabId: null, zoomedPaneId: null }
   );
@@ -82,6 +124,21 @@
     activeLayout.tabs.find((t) => t.id === activeLayout.activeTabId) ??
       activeLayout.tabs[0] ??
       null
+  );
+  const activeFanOutNode = $derived<SplitNode | null>(
+    (() => {
+      const view = fanOutView;
+      if (!showFanOutActive || !view) return null;
+      if (view.zoomedPaneId) {
+        const zoomed = collectPaneRects(view.root).find(
+          (l) => l.paneId === view.zoomedPaneId
+        );
+        if (zoomed) {
+          return { kind: 'leaf', paneId: zoomed.paneId, sessionId: zoomed.sessionId };
+        }
+      }
+      return view.root;
+    })()
   );
   const effectiveRenderNode = $derived<SplitNode | null>(
     (() => {
@@ -100,6 +157,85 @@
 
   function formatMb(bytes: number): string {
     return (bytes / (1024 * 1024)).toFixed(1);
+  }
+
+  function dominantAgentStatus(wtSessions: TerminalSessionInfo[]): AgentStatus | null {
+    if (wtSessions.length === 0) return null;
+    const priority: AgentStatus[] = ['needs-input', 'working', 'done', 'idle', 'exited'];
+    for (const status of priority) {
+      if (wtSessions.some((s) => s.agent_status === status)) {
+        return status;
+      }
+    }
+    return null;
+  }
+
+  function statusLabel(status: AgentStatus): string {
+    switch (status) {
+      case 'working':
+        return 'Working';
+      case 'needs-input':
+        return 'Needs input';
+      case 'done':
+        return 'Done';
+      case 'exited':
+        return 'Exited';
+      default:
+        return 'Idle';
+    }
+  }
+
+  async function toggleNotificationsMuted(): Promise<void> {
+    if (!engineOnline) {
+      notificationsMuted = !notificationsMuted;
+      return;
+    }
+    try {
+      notificationsMuted = await invoke<boolean>('set_notifications_muted', {
+        muted: !notificationsMuted
+      });
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  function pushToast(toast: Omit<InAppToast, 'id'>): void {
+    const id = nextLayoutId('toast');
+    toasts = [...toasts.slice(-3), { ...toast, id }];
+    window.setTimeout(() => {
+      toasts = toasts.filter((t) => t.id !== id);
+    }, 8000);
+  }
+
+  async function jumpToSession(worktreeId: string, sessionId: string): Promise<void> {
+    showFanOutActive = false;
+    if (worktreeId !== 'default') {
+      const wt = worktreesById.get(worktreeId);
+      if (wt) {
+        activeProjectId = wt.project_id;
+      }
+      activeWorktreeId = worktreeId;
+    }
+    const wtKey = worktreeId || 'default';
+    const layout = syncLayoutForWorktree(wtKey, sessions);
+    const matchingTab = layout.tabs.find((t) => collectSessionIds(t.root).includes(sessionId));
+    if (matchingTab) {
+      const leaf = collectPaneRects(matchingTab.root).find((l) => l.sessionId === sessionId);
+      setWorktreeLayout(
+        wtKey,
+        {
+          ...layout,
+          activeTabId: matchingTab.id,
+          tabs: layout.tabs.map((t) =>
+            t.id === matchingTab.id
+              ? { ...t, focusedPaneId: leaf?.paneId ?? t.focusedPaneId }
+              : t
+          ),
+          zoomedPaneId: null
+        },
+        false
+      );
+    }
   }
 
   function toggleTheme(): void {
@@ -194,10 +330,141 @@
     }
   }
 
+  async function launchAgentInActiveWorktree(
+    presetId: string,
+    prompt: string | null = null
+  ): Promise<void> {
+    if (!engineOnline || !activeWorktreeId || launchingAgent) return;
+    launchingAgent = true;
+    lastError = null;
+    showFanOutActive = false;
+    const wtId = activeWorktreeId;
+    try {
+      const created = await invoke<TerminalSessionInfo>('launch_agent', {
+        worktreeId: wtId,
+        presetId,
+        prompt: prompt && prompt.trim().length > 0 ? prompt.trim() : null,
+        cols: 100,
+        rows: 30
+      });
+      if (!sessions.some((s) => s.id === created.id)) {
+        sessions = [...sessions, created];
+      }
+      const baseLayout =
+        layoutsByWorktree[wtId] ?? reconcileLayoutWithSessions(savedLayoutJsonByWorktree[wtId], []);
+      const newTab = createSinglePaneTab(created.id, created.title);
+      setWorktreeLayout(wtId, {
+        tabs: [...baseLayout.tabs, newTab],
+        activeTabId: newTab.id,
+        zoomedPaneId: null
+      });
+      showAgentPromptModal = false;
+      agentPromptText = '';
+      void refreshHud();
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    } finally {
+      launchingAgent = false;
+    }
+  }
+
+  function openAgentPromptDialog(presetId: string): void {
+    agentPromptPresetId = presetId;
+    agentPromptText = '';
+    showAgentPromptModal = true;
+  }
+
+  async function openFanOutModal(): Promise<void> {
+    if (!activeProjectId) return;
+    lastError = null;
+    fanOutPrompt = '';
+    try {
+      fanOutBranches = await invoke<string[]>('list_project_branches', {
+        projectId: activeProjectId
+      });
+      fanOutBaseBranch = fanOutBranches[0] ?? '';
+    } catch {
+      fanOutBranches = [];
+      fanOutBaseBranch = '';
+    }
+    const availableIds = new Set(presets.map((p) => p.id));
+    const kept = fanOutSelectedIds.filter((id) => availableIds.has(id));
+    if (kept.length === 0) {
+      const defaults = presets.filter((p) => p.id !== 'shell').slice(0, 3).map((p) => p.id);
+      fanOutSelectedIds = defaults.length > 0 ? defaults : presets.slice(0, 2).map((p) => p.id);
+    } else {
+      fanOutSelectedIds = kept;
+    }
+    showFanOutModal = true;
+  }
+
+  function toggleFanOutPreset(presetId: string): void {
+    if (fanOutSelectedIds.includes(presetId)) {
+      fanOutSelectedIds = fanOutSelectedIds.filter((id) => id !== presetId);
+    } else {
+      fanOutSelectedIds = [...fanOutSelectedIds, presetId];
+    }
+  }
+
+  async function submitFanOut(ev: SubmitEvent): Promise<void> {
+    ev.preventDefault();
+    if (!activeProjectId || !fanOutPrompt.trim() || fanOutSelectedIds.length === 0 || launchingFanOut) {
+      return;
+    }
+    launchingFanOut = true;
+    lastError = null;
+    try {
+      const result = await invoke<FanOutResult>('fan_out_agents', {
+        projectId: activeProjectId,
+        presetIds: fanOutSelectedIds,
+        prompt: fanOutPrompt.trim(),
+        baseRef: fanOutBaseBranch.trim() || null,
+        cols: 90,
+        rows: 28
+      });
+      const addedWts = result.items.map((i) => i.worktree);
+      const addedWtIds = new Set(addedWts.map((w) => w.id));
+      worktrees = [...worktrees.filter((w) => !addedWtIds.has(w.id)), ...addedWts];
+
+      const newSessions = result.items.map((i) => i.session);
+      const newSessionIds = new Set(newSessions.map((s) => s.id));
+      sessions = [...sessions.filter((s) => !newSessionIds.has(s.id)), ...newSessions];
+
+      for (const item of result.items) {
+        const tab = createSinglePaneTab(item.session.id, item.session.title);
+        setWorktreeLayout(item.worktree.id, {
+          tabs: [tab],
+          activeTabId: tab.id,
+          zoomedPaneId: null
+        });
+      }
+
+      const root = buildBalancedSplitTree(newSessions.map((s) => s.id));
+      if (root) {
+        const firstPane = collectPaneRects(root)[0]?.paneId ?? '';
+        fanOutView = {
+          id: nextLayoutId('fanout'),
+          prompt: result.prompt,
+          root,
+          focusedPaneId: firstPane,
+          zoomedPaneId: null
+        };
+        showFanOutActive = true;
+      }
+      showFanOutModal = false;
+      void refreshHud();
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    } finally {
+      launchingFanOut = false;
+    }
+  }
+
   async function spawnNewTab(
     shellIdOverride?: string,
     worktreeOverride?: string | null
   ): Promise<void> {
+    showFanOutActive = false;
     const targetWt = worktreeOverride !== undefined ? worktreeOverride : activeWorktreeId;
     const wtKey = targetWt ?? 'default';
     const created = await createSessionForWorktree(shellIdOverride, targetWt);
@@ -238,6 +505,35 @@
   }
 
   async function closeTargetPane(paneId: string): Promise<void> {
+    if (showFanOutActive && fanOutView) {
+      const leaf = collectPaneRects(fanOutView.root).find((l) => l.paneId === paneId);
+      if (leaf) {
+        try {
+          await invoke('close_terminal', { sessionId: leaf.sessionId });
+        } catch {
+          // Ignore exited backend sessions.
+        }
+        sessions = sessions.filter((s) => s.id !== leaf.sessionId);
+      }
+      const nextRoot = closePane(fanOutView.root, paneId);
+      if (!nextRoot) {
+        fanOutView = null;
+        showFanOutActive = false;
+      } else {
+        const remaining = collectPaneRects(nextRoot);
+        fanOutView = {
+          ...fanOutView,
+          root: nextRoot,
+          focusedPaneId: remaining.some((l) => l.paneId === fanOutView?.focusedPaneId)
+            ? fanOutView.focusedPaneId
+            : (remaining[0]?.paneId ?? paneId),
+          zoomedPaneId: fanOutView.zoomedPaneId === paneId ? null : fanOutView.zoomedPaneId
+        };
+      }
+      void refreshHud();
+      return;
+    }
+
     const tab = activeTab;
     if (!tab) return;
     const leaf = collectPaneRects(tab.root).find((l) => l.paneId === paneId);
@@ -311,6 +607,7 @@
   }
 
   function selectTab(tabId: string): void {
+    showFanOutActive = false;
     setWorktreeLayout(currentWorktreeKey, {
       ...activeLayout,
       activeTabId: tabId,
@@ -319,6 +616,12 @@
   }
 
   function focusPane(paneId: string): void {
+    if (showFanOutActive && fanOutView) {
+      if (fanOutView.focusedPaneId !== paneId) {
+        fanOutView = { ...fanOutView, focusedPaneId: paneId };
+      }
+      return;
+    }
     const tab = activeTab;
     if (!tab || tab.focusedPaneId === paneId) return;
     const updatedTabs = activeLayout.tabs.map((t) =>
@@ -332,6 +635,11 @@
   }
 
   function navigatePane(direction: NavDirection): void {
+    if (showFanOutActive && fanOutView && !fanOutView.zoomedPaneId) {
+      const neighbor = findSpatialNeighbor(fanOutView.root, fanOutView.focusedPaneId, direction);
+      if (neighbor) focusPane(neighbor);
+      return;
+    }
     const tab = activeTab;
     if (!tab || activeLayout.zoomedPaneId) return;
     const neighbor = findSpatialNeighbor(tab.root, tab.focusedPaneId, direction);
@@ -341,6 +649,15 @@
   }
 
   function toggleZoom(paneId?: string): void {
+    if (showFanOutActive && fanOutView) {
+      const target = paneId ?? fanOutView.focusedPaneId;
+      if (collectPaneRects(fanOutView.root).length <= 1 && !fanOutView.zoomedPaneId) return;
+      fanOutView = {
+        ...fanOutView,
+        zoomedPaneId: fanOutView.zoomedPaneId === target ? null : target
+      };
+      return;
+    }
     const tab = activeTab;
     if (!tab) return;
     const target = paneId ?? tab.focusedPaneId;
@@ -352,6 +669,13 @@
   }
 
   function updatePaneSplitRatio(splitId: string, ratio: number): void {
+    if (showFanOutActive && fanOutView) {
+      fanOutView = {
+        ...fanOutView,
+        root: updateSplitRatio(fanOutView.root, splitId, ratio)
+      };
+      return;
+    }
     const tab = activeTab;
     if (!tab) return;
     const updatedRoot = updateSplitRatio(tab.root, splitId, ratio);
@@ -376,6 +700,7 @@
   }
 
   async function selectWorktree(wtId: string): Promise<void> {
+    showFanOutActive = false;
     activeWorktreeId = wtId;
     const layout = syncLayoutForWorktree(wtId, sessions);
     if (layout.tabs.length === 0) {
@@ -585,9 +910,37 @@
         sessions = sessions.filter((s) => s.id !== event.session_id);
         if (removed) {
           syncLayoutForWorktree(removed.worktree_id, sessions);
+          if (fanOutView) {
+            const liveSet = new Set(sessions.map((s) => s.id));
+            const pruned = pruneDeadSessions(fanOutView.root, liveSet);
+            if (!pruned) {
+              fanOutView = null;
+              showFanOutActive = false;
+            } else {
+              fanOutView = { ...fanOutView, root: pruned };
+            }
+          }
         }
       }
       void refreshHud();
+    } else if (event.kind === 'agent_status_changed') {
+      sessions = sessions.map((s) =>
+        s.id === event.session_id
+          ? {
+              ...s,
+              agent_status: event.current,
+              title: event.title.trim() ? event.title : s.title
+            }
+          : s
+      );
+    } else if (event.kind === 'agent_notification') {
+      pushToast({
+        sessionId: event.session_id,
+        worktreeId: event.worktree_id,
+        status: event.status,
+        title: event.title,
+        body: event.body
+      });
     } else if (event.kind === 'worktree_updated') {
       worktrees = worktrees.some((w) => w.id === event.worktree.id)
         ? worktrees.map((w) => (w.id === event.worktree.id ? event.worktree : w))
@@ -656,8 +1009,10 @@
         appName = data.app_name;
         protocolVersion = data.protocol_version;
         theme = data.theme;
+        notificationsMuted = data.notifications_muted;
         hud = data.hud;
         shells = data.shells;
+        presets = data.presets;
         selectedShellId =
           data.shells.find((s) => s.is_default)?.id ?? data.shells[0]?.id ?? '';
         projects = data.projects;
@@ -740,6 +1095,16 @@
         <span>{appName}</span>
       </div>
       <div class="header-actions">
+        <button
+          class="icon-btn"
+          class:muted-active={notificationsMuted}
+          type="button"
+          onclick={() => void toggleNotificationsMuted()}
+          title={notificationsMuted ? 'Unmute agent notifications' : 'Mute agent notifications'}
+          aria-label="Toggle notification mute"
+        >
+          {notificationsMuted ? 'Muted' : 'Alerts'}
+        </button>
         <button class="icon-btn" type="button" onclick={toggleTheme} aria-label="Toggle theme">
           {theme === 'dark' ? 'Light' : 'Dark'}
         </button>
@@ -837,8 +1202,14 @@
 
         <ul class="item-list">
           {#each visibleWorktrees as wt (wt.id)}
-            {@const wtSessionCount = sessions.filter((s) => s.worktree_id === wt.id).length}
-            <li class="wt-card" class:active={wt.id === activeWorktreeId}>
+            {@const wtSessions = sessions.filter((s) => s.worktree_id === wt.id)}
+            {@const wtSessionCount = wtSessions.length}
+            {@const wtAgentState = dominantAgentStatus(wtSessions)}
+            <li
+              class="wt-card"
+              class:active={!showFanOutActive && wt.id === activeWorktreeId}
+              class:attention={wtAgentState === 'needs-input'}
+            >
               {#if renamingWtId === wt.id}
                 <form
                   class="rename-form"
@@ -873,6 +1244,14 @@
                     <span class="item-title">{wt.label}</span>
                   </button>
                   <div class="wt-actions">
+                    {#if wtAgentState}
+                      <span
+                        class={`wt-agent-badge status-${wtAgentState}`}
+                        title={`Agent status: ${statusLabel(wtAgentState)}`}
+                      >
+                        {statusLabel(wtAgentState)}
+                      </span>
+                    {/if}
                     {#if wtSessionCount > 0}
                       <span class="badge-count" title="Active terminals">{wtSessionCount}</span>
                     {/if}
@@ -909,17 +1288,97 @@
                     <span class="wt-dirty">{wt.status.changed_files} changed</span>
                   {/if}
                 </div>
+                {#if wtSessions.some((s) => s.agent_preset !== null)}
+                  <div class="wt-agent-list">
+                    {#each wtSessions.filter((s) => s.agent_preset !== null) as agentSess (agentSess.id)}
+                      <button
+                        type="button"
+                        class={`wt-agent-chip status-${agentSess.agent_status}`}
+                        onclick={() => void jumpToSession(wt.id, agentSess.id)}
+                        title={`${agentSess.title} (${statusLabel(agentSess.agent_status)})`}
+                      >
+                        <span class="chip-dot" aria-hidden="true"></span>
+                        <span class="chip-name">{agentSess.agent_preset}</span>
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
               {/if}
             </li>
           {/each}
         </ul>
+
+        <div class="section-row section-spaced">
+          <p class="section-label">Agents</p>
+          <button
+            class="accent-pill-btn"
+            type="button"
+            onclick={() => void openFanOutModal()}
+            title="Send one prompt to N agents across N new worktrees side by side"
+            disabled={!engineOnline || !activeProjectId || presets.length === 0}
+          >
+            ⚡ Fan-Out
+          </button>
+        </div>
+
+        {#if presets.length > 0}
+          <div class="preset-grid">
+            {#each presets as preset (preset.id)}
+              <div class="preset-item">
+                <button
+                  type="button"
+                  class="preset-launch"
+                  disabled={!engineOnline || !activeWorktreeId || launchingAgent}
+                  title={`Launch ${preset.name} in ${activeWorktree?.label ?? 'worktree'}`}
+                  onclick={() => void launchAgentInActiveWorktree(preset.id)}
+                >
+                  <span class="preset-name">{preset.name}</span>
+                </button>
+                <button
+                  type="button"
+                  class="preset-prompt-btn"
+                  disabled={!engineOnline || !activeWorktreeId || launchingAgent}
+                  title={`Launch ${preset.name} with an initial prompt`}
+                  aria-label={`Launch ${preset.name} with prompt`}
+                  onclick={() => openAgentPromptDialog(preset.id)}
+                >
+                  …
+                </button>
+              </div>
+            {/each}
+          </div>
+        {/if}
       {/if}
     </div>
   </aside>
 
   <main class="workspace" aria-label="Terminal workspace">
     <div class="tabbar">
-      {#if activeWorktree}
+      {#if fanOutView}
+        <div class="fanout-tab-group" class:active={showFanOutActive}>
+          <button
+            type="button"
+            class="fanout-tab-btn"
+            onclick={() => (showFanOutActive = true)}
+            title={fanOutView.prompt}
+          >
+            ⚡ Fan-Out ({collectPaneRects(fanOutView.root).length})
+          </button>
+          <button
+            type="button"
+            class="tab-close"
+            title="Exit Fan-Out comparison (sessions stay alive in their worktrees)"
+            aria-label="Close Fan-Out view"
+            onclick={() => {
+              fanOutView = null;
+              showFanOutActive = false;
+            }}
+          >
+            ×
+          </button>
+        </div>
+      {/if}
+      {#if activeWorktree && !showFanOutActive}
         <span class="active-wt-pill" title={activeWorktree.path}>{activeWorktree.label}</span>
       {/if}
       <div class="tabs-scroll" role="tablist" aria-label="Terminal tabs">
@@ -928,11 +1387,11 @@
           {@const allExited =
             leafIds.length > 0 &&
             leafIds.every((id) => sessionsById.get(id)?.agent_status === 'exited')}
-          <div class="tab" class:active={tab.id === activeTab?.id} role="presentation">
+          <div class="tab" class:active={!showFanOutActive && tab.id === activeTab?.id} role="presentation">
             <button
               type="button"
               role="tab"
-              aria-selected={tab.id === activeTab?.id}
+              aria-selected={!showFanOutActive && tab.id === activeTab?.id}
               class="tab-select"
               onclick={() => selectTab(tab.id)}
             >
@@ -955,7 +1414,7 @@
       </div>
 
       <div class="tabbar-controls">
-        {#if activeLayout.zoomedPaneId}
+        {#if (showFanOutActive ? fanOutView?.zoomedPaneId : activeLayout.zoomedPaneId)}
           <button
             class="zoom-pill"
             type="button"
@@ -965,7 +1424,7 @@
             Zoomed ⤢
           </button>
         {/if}
-        {#if activeTab}
+        {#if activeTab && !showFanOutActive}
           <button
             class="icon-btn"
             type="button"
@@ -1019,12 +1478,37 @@
       </div>
     {/if}
 
-    {#if activeTab && effectiveRenderNode}
+    {#if showFanOutActive && fanOutView && activeFanOutNode}
+      <div class="fanout-banner">
+        <span class="fanout-banner-label">Fan-Out Prompt:</span>
+        <span class="fanout-banner-prompt">{fanOutView.prompt}</span>
+      </div>
+      <div class="terminal-viewport">
+        {#key fanOutView.id}
+          <SplitTree
+            node={activeFanOutNode}
+            {sessionsById}
+            {worktreesById}
+            showWorktreeBadge={true}
+            focusedPaneId={fanOutView.focusedPaneId}
+            isSplitRoot={activeFanOutNode.kind === 'split'}
+            {theme}
+            onFocusPane={focusPane}
+            onSplitPane={(paneId, dir) => void splitFocusedOrTargetPane(dir, paneId)}
+            onClosePane={(paneId) => void closeTargetPane(paneId)}
+            onToggleZoom={toggleZoom}
+            onRatioChange={updatePaneSplitRatio}
+            onTitleChange={handleTitleChange}
+          />
+        {/key}
+      </div>
+    {:else if activeTab && effectiveRenderNode}
       <div class="terminal-viewport">
         {#key activeTab.id}
           <SplitTree
             node={effectiveRenderNode}
             {sessionsById}
+            {worktreesById}
             focusedPaneId={activeTab.focusedPaneId}
             isSplitRoot={effectiveRenderNode.kind === 'split'}
             {theme}
@@ -1138,6 +1622,138 @@
         </div>
       </form>
     </div>
+  </div>
+{/if}
+
+{#if showAgentPromptModal}
+  {@const chosenPreset = presets.find((p) => p.id === agentPromptPresetId)}
+  <div class="modal-backdrop" role="presentation">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="launch-agent-title">
+      <form
+        class="modal-form"
+        onsubmit={(ev) => {
+          ev.preventDefault();
+          void launchAgentInActiveWorktree(agentPromptPresetId, agentPromptText);
+        }}
+      >
+        <h2 id="launch-agent-title">Launch {chosenPreset?.name ?? agentPromptPresetId}</h2>
+        <label class="field">
+          <span>Initial prompt (optional)</span>
+          <textarea
+            class="modal-textarea"
+            rows="4"
+            placeholder="Describe the task for this agent..."
+            bind:value={agentPromptText}
+          ></textarea>
+        </label>
+        <div class="modal-actions">
+          <button
+            class="icon-btn"
+            type="button"
+            onclick={() => (showAgentPromptModal = false)}
+          >
+            Cancel
+          </button>
+          <button class="primary-btn" type="submit" disabled={launchingAgent}>
+            {launchingAgent ? 'Launching...' : 'Launch Agent'}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
+
+{#if showFanOutModal}
+  <div class="modal-backdrop" role="presentation">
+    <div class="modal-card modal-wide" role="dialog" aria-modal="true" aria-labelledby="fanout-title">
+      <form class="modal-form" onsubmit={submitFanOut}>
+        <h2 id="fanout-title">Fan-Out to Parallel Worktrees</h2>
+        <label class="field">
+          <span>Prompt</span>
+          <textarea
+            class="modal-textarea"
+            rows="4"
+            placeholder="Send one prompt to multiple agents, each in its own isolated git worktree..."
+            bind:value={fanOutPrompt}
+            required
+          ></textarea>
+        </label>
+        <div class="field">
+          <span>Agents ({fanOutSelectedIds.length} selected)</span>
+          <div class="fanout-preset-list">
+            {#each presets as preset (preset.id)}
+              <label class="fanout-check">
+                <input
+                  type="checkbox"
+                  checked={fanOutSelectedIds.includes(preset.id)}
+                  onchange={() => toggleFanOutPreset(preset.id)}
+                />
+                <span>{preset.name}</span>
+              </label>
+            {/each}
+          </div>
+        </div>
+        <label class="field">
+          <span>Base branch</span>
+          {#if fanOutBranches.length > 0}
+            <select class="modal-input" bind:value={fanOutBaseBranch}>
+              {#each fanOutBranches as br (br)}
+                <option value={br}>{br}</option>
+              {/each}
+            </select>
+          {:else}
+            <input class="modal-input" type="text" placeholder="HEAD" bind:value={fanOutBaseBranch} />
+          {/if}
+        </label>
+        <div class="modal-actions">
+          <button class="icon-btn" type="button" onclick={() => (showFanOutModal = false)}>
+            Cancel
+          </button>
+          <button
+            class="primary-btn"
+            type="submit"
+            disabled={launchingFanOut || !fanOutPrompt.trim() || fanOutSelectedIds.length === 0}
+          >
+            {launchingFanOut
+              ? 'Creating worktrees...'
+              : `Launch ${fanOutSelectedIds.length} Agent(s)`}
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
+
+{#if toasts.length > 0}
+  <div class="toast-stack" aria-live="polite">
+    {#each toasts as toast (toast.id)}
+      <div class={`toast-card status-${toast.status}`}>
+        <div class="toast-main">
+          <strong>{toast.title || 'Agent Alert'}</strong>
+          <span>{toast.body}</span>
+        </div>
+        <div class="toast-actions">
+          <button
+            type="button"
+            class="icon-btn"
+            onclick={() => {
+              void jumpToSession(toast.worktreeId, toast.sessionId);
+              toasts = toasts.filter((t) => t.id !== toast.id);
+            }}
+          >
+            Open
+          </button>
+          <button
+            type="button"
+            class="banner-dismiss"
+            aria-label="Dismiss alert"
+            onclick={() => (toasts = toasts.filter((t) => t.id !== toast.id))}
+          >
+            ×
+          </button>
+        </div>
+      </div>
+    {/each}
   </div>
 {/if}
 
@@ -1785,5 +2401,288 @@
     justify-content: flex-end;
     gap: 8px;
     margin-top: 4px;
+  }
+
+  .modal-card.modal-wide {
+    width: min(500px, 94vw);
+  }
+
+  .modal-textarea {
+    background: var(--bg-terminal);
+    color: var(--text-primary);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    padding: 8px;
+    font-size: var(--text-sm);
+    font-family: var(--font-mono);
+    resize: vertical;
+  }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .icon-btn.muted-active {
+    color: var(--status-needs-input);
+    border-color: color-mix(in srgb, var(--status-needs-input) 50%, transparent);
+  }
+
+  .wt-card.attention {
+    border-color: color-mix(in srgb, var(--status-needs-input) 55%, transparent);
+  }
+
+  .wt-agent-badge {
+    font-family: var(--font-mono);
+    font-size: var(--text-2xs);
+    padding: 0 5px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    background: var(--bg-elevated);
+  }
+
+  .wt-agent-badge.status-working,
+  .wt-agent-chip.status-working {
+    color: var(--status-working);
+    border-color: color-mix(in srgb, var(--status-working) 45%, transparent);
+  }
+
+  .wt-agent-badge.status-needs-input,
+  .wt-agent-chip.status-needs-input {
+    color: var(--status-needs-input);
+    border-color: color-mix(in srgb, var(--status-needs-input) 60%, transparent);
+  }
+
+  .wt-agent-badge.status-done,
+  .wt-agent-chip.status-done {
+    color: var(--status-done);
+    border-color: color-mix(in srgb, var(--status-done) 50%, transparent);
+  }
+
+  .wt-agent-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-left: 13px;
+    margin-top: 2px;
+  }
+
+  .wt-agent-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    font-family: var(--font-mono);
+    font-size: var(--text-2xs);
+    cursor: pointer;
+  }
+
+  .chip-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: var(--radius-pill);
+    background: currentColor;
+  }
+
+  .accent-pill-btn {
+    background: var(--accent-muted);
+    color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    border-radius: var(--radius-sm);
+    padding: 2px 7px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .accent-pill-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .preset-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+  }
+
+  .preset-item {
+    display: flex;
+    align-items: stretch;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    overflow: hidden;
+  }
+
+  .preset-launch {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    padding: 4px 6px;
+    font-size: var(--text-xs);
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .preset-launch:hover:not(:disabled),
+  .preset-prompt-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  .preset-prompt-btn {
+    background: transparent;
+    border: none;
+    border-left: 1px solid var(--border-subtle);
+    color: var(--text-muted);
+    padding: 0 5px;
+    font-size: var(--text-xs);
+    cursor: pointer;
+  }
+
+  .preset-launch:disabled,
+  .preset-prompt-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .fanout-tab-group {
+    display: inline-flex;
+    align-items: center;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-sm);
+    flex-shrink: 0;
+  }
+
+  .fanout-tab-group.active {
+    border-color: var(--accent);
+    background: var(--accent-muted);
+  }
+
+  .fanout-tab-btn {
+    background: transparent;
+    border: none;
+    color: var(--accent);
+    padding: 3px 7px;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .fanout-banner {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: var(--text-xs);
+    font-family: var(--font-mono);
+  }
+
+  .fanout-banner-label {
+    color: var(--accent);
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+
+  .fanout-banner-prompt {
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .fanout-preset-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+
+  .fanout-check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 8px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .toast-stack {
+    position: fixed;
+    right: 14px;
+    bottom: 36px;
+    z-index: 45;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: min(340px, 90vw);
+  }
+
+  .toast-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-floating);
+    font-size: var(--text-xs);
+  }
+
+  .toast-card.status-needs-input {
+    border-left-color: var(--status-needs-input);
+  }
+
+  .toast-card.status-done {
+    border-left-color: var(--status-done);
+  }
+
+  .toast-main {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .toast-main strong {
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .toast-main span {
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .toast-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
   }
 </style>

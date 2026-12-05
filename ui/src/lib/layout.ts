@@ -282,3 +282,46 @@ export function reconcileLayoutWithSessions(
     zoomedPaneId: zoomedValid ? (parsed?.zoomedPaneId ?? null) : null
   };
 }
+
+function buildRowSplit(sessionIds: string[]): SplitNode {
+  if (sessionIds.length === 1) {
+    return {
+      kind: 'leaf',
+      paneId: nextLayoutId('pane'),
+      sessionId: sessionIds[0]
+    };
+  }
+  const splitIdx = Math.floor(sessionIds.length / 2);
+  const left = sessionIds.slice(0, splitIdx);
+  const right = sessionIds.slice(splitIdx);
+  return {
+    kind: 'split',
+    splitId: nextLayoutId('split'),
+    direction: 'horizontal',
+    ratio: clampSplitRatio(left.length / sessionIds.length),
+    first: buildRowSplit(left),
+    second: buildRowSplit(right)
+  };
+}
+
+/**
+ * Builds a balanced side-by-side split tree for N fan-out sessions.
+ * Up to 4 agents render as equal-width columns; 5+ wrap into 2 side-by-side rows.
+ */
+export function buildBalancedSplitTree(sessionIds: string[]): SplitNode | null {
+  if (sessionIds.length === 0) return null;
+  if (sessionIds.length <= 4) {
+    return buildRowSplit(sessionIds);
+  }
+  const mid = Math.ceil(sessionIds.length / 2);
+  const top = sessionIds.slice(0, mid);
+  const bottom = sessionIds.slice(mid);
+  return {
+    kind: 'split',
+    splitId: nextLayoutId('split'),
+    direction: 'vertical',
+    ratio: 0.5,
+    first: buildRowSplit(top),
+    second: buildRowSplit(bottom)
+  };
+}

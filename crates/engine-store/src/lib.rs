@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use engine_protocol::ProjectInfo;
+use engine_protocol::{AgentPreset, ProjectInfo};
 use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,7 @@ pub enum ThemeMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppConfig {
     pub theme: ThemeMode,
     pub font_family: String,
@@ -38,6 +39,7 @@ pub struct AppConfig {
     pub scrollback_cap_bytes: usize,
     pub notifications_muted: bool,
     pub default_shell: Option<String>,
+    pub agent_presets: Vec<AgentPreset>,
 }
 
 impl Default for AppConfig {
@@ -49,6 +51,7 @@ impl Default for AppConfig {
             scrollback_cap_bytes: 4 * 1024 * 1024,
             notifications_muted: false,
             default_shell: None,
+            agent_presets: Vec::new(),
         }
     }
 }
@@ -67,16 +70,21 @@ pub fn app_data_dir() -> Result<PathBuf, StoreError> {
 
 pub fn load_or_create_config(path: &Path) -> Result<AppConfig, StoreError> {
     if !path.exists() {
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
         let cfg = AppConfig::default();
-        let text = toml::to_string_pretty(&cfg)?;
-        std::fs::write(path, text)?;
+        save_config(path, &cfg)?;
         return Ok(cfg);
     }
     let raw = std::fs::read_to_string(path)?;
     Ok(toml::from_str(&raw)?)
+}
+
+pub fn save_config(path: &Path, cfg: &AppConfig) -> Result<(), StoreError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let text = toml::to_string_pretty(cfg)?;
+    std::fs::write(path, text)?;
+    Ok(())
 }
 
 fn init_schema(conn: &Connection) -> Result<(), StoreError> {

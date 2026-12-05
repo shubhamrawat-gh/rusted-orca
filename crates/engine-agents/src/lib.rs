@@ -1,108 +1,222 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod osc_title;
 pub mod shell_args;
+pub mod status;
 
-use engine_protocol::AgentStatus;
-use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+pub use engine_protocol::{AgentPreset, AgentStatus, PromptMode};
+use regex::Regex;
+use serde::Deserialize;
 pub use shell_args::parse_shell_args;
+pub use status::{AgentStatusTracker, StatusTransition};
 use thiserror::Error;
+
+const BUILTIN_PRESETS_TOML: &str = include_str!("../presets.toml");
 
 #[derive(Debug, Error)]
 pub enum AgentError {
     #[error("preset not found: {0}")]
     PresetNotFound(String),
+    #[error("invalid preset configuration: {0}")]
+    InvalidPreset(String),
     #[error("invalid preset pattern: {0}")]
     InvalidPattern(#[from] regex::Error),
+    #[error("failed to parse presets TOML: {0}")]
+    Toml(#[from] toml::de::Error),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AgentPreset {
-    pub id: String,
-    pub name: String,
-    pub command: String,
+#[derive(Debug, Deserialize)]
+struct PresetsDocument {
+    #[serde(default)]
+    presets: Vec<AgentPreset>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchInvocation {
+    pub program: String,
     pub args: Vec<String>,
-    pub icon: String,
-    pub working_patterns: Vec<String>,
-    pub needs_input_patterns: Vec<String>,
-    pub done_patterns: Vec<String>,
+    pub env: Vec<(String, String)>,
+    pub stdin_prompt: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FanOutPlan {
+    pub preset_id: String,
+    pub branch: String,
+    pub label: String,
+}
+
+/// Validates a preset's identifier, command, and regex patterns eagerly.
+pub fn validate_preset(preset: &AgentPreset) -> Result<(), AgentError> {
+    if preset.id.trim().is_empty() {
+        return Err(AgentError::InvalidPreset(
+            "preset id cannot be empty".into(),
+        ));
+    }
+    if preset.command.trim().is_empty() {
+        return Err(AgentError::InvalidPreset(format!(
+            "preset '{}' has empty command",
+            preset.id
+        )));
+    }
+    for pattern in preset
+        .working_patterns
+        .iter()
+        .chain(preset.needs_input_patterns.iter())
+        .chain(preset.done_patterns.iter())
+    {
+        Regex::new(pattern)?;
+    }
+    Ok(())
+}
+
+/// Parses and validates a `[[presets]]` TOML document.
+pub fn load_presets_from_toml(toml_text: &str) -> Result<Vec<AgentPreset>, AgentError> {
+    let doc: PresetsDocument = toml::from_str(toml_text)?;
+    for preset in &doc.presets {
+        validate_preset(preset)?;
+    }
+    Ok(doc.presets)
+}
+
+/// Returns the shipped TOML-defined presets (`claude`, `codex`, `gemini`, `cursor`, `opencode`, `aider`, `shell`).
 pub fn builtin_presets() -> Vec<AgentPreset> {
-    vec![
-        AgentPreset {
-            id: "claude".into(),
-            name: "Claude Code".into(),
-            command: "claude".into(),
-            args: vec![],
-            icon: "sparkles".into(),
-            working_patterns: vec![r"Thinking|Reading|Editing|Running".into()],
-            needs_input_patterns: vec![r"(?i)(allow|approve|permission|y/n)".into()],
-            done_patterns: vec![r"^\s*>\s*$".into()],
-        },
-        AgentPreset {
-            id: "codex".into(),
-            name: "Codex".into(),
-            command: "codex".into(),
-            args: vec![],
-            icon: "cpu".into(),
-            working_patterns: vec![r"Working|Executing".into()],
-            needs_input_patterns: vec![r"(?i)(approve|confirm|y/n)".into()],
-            done_patterns: vec![r"^\s*›\s*$".into()],
-        },
-        AgentPreset {
-            id: "gemini".into(),
-            name: "Gemini CLI".into(),
-            command: "gemini".into(),
-            args: vec![],
-            icon: "diamond".into(),
-            working_patterns: vec![r"✦|⏲|Thinking".into()],
-            needs_input_patterns: vec![r"✋|(?i)(action required|permission)".into()],
-            done_patterns: vec![r"◇".into()],
-        },
-        AgentPreset {
-            id: "cursor".into(),
-            name: "Cursor Agent".into(),
-            command: "cursor-agent".into(),
-            args: vec![],
-            icon: "terminal".into(),
-            working_patterns: vec![r"Running|Generating".into()],
-            needs_input_patterns: vec![r"(?i)(approve|confirm)".into()],
-            done_patterns: vec![],
-        },
-        AgentPreset {
-            id: "opencode".into(),
-            name: "OpenCode".into(),
-            command: "opencode".into(),
-            args: vec![],
-            icon: "code".into(),
-            working_patterns: vec![r"Generating|Tool".into()],
-            needs_input_patterns: vec![r"(?i)(permission|confirm)".into()],
-            done_patterns: vec![],
-        },
-        AgentPreset {
-            id: "aider".into(),
-            name: "Aider".into(),
-            command: "aider".into(),
-            args: vec![],
-            icon: "git-branch".into(),
-            working_patterns: vec![r"Committing|Applying".into()],
-            needs_input_patterns: vec![r"\(Y\)es/\(N\)o".into()],
-            done_patterns: vec![r"^>\s*$".into()],
-        },
-        AgentPreset {
-            id: "shell".into(),
-            name: "Shell".into(),
-            command: default_shell_name(),
-            args: vec![],
-            icon: "square-terminal".into(),
-            working_patterns: vec![],
-            needs_input_patterns: vec![],
-            done_patterns: vec![],
-        },
-    ]
+    load_presets_from_toml(BUILTIN_PRESETS_TOML).unwrap_or_default()
 }
 
-fn default_shell_name() -> String {
+/// Merges user-supplied preset overrides/additions onto the built-in catalog by `id`.
+pub fn merge_presets(
+    mut base: Vec<AgentPreset>,
+    overrides: &[AgentPreset],
+) -> Result<Vec<AgentPreset>, AgentError> {
+    for custom in overrides {
+        validate_preset(custom)?;
+        if let Some(slot) = base.iter_mut().find(|p| p.id == custom.id) {
+            *slot = custom.clone();
+        } else {
+            base.push(custom.clone());
+        }
+    }
+    Ok(base)
+}
+
+/// Builds the concrete process invocation for launching an agent preset, routing optional prompts
+/// according to the preset's `prompt_mode`.
+pub fn build_launch_invocation(preset: &AgentPreset, prompt: Option<&str>) -> LaunchInvocation {
+    let mut args = preset.args.clone();
+    let mut stdin_prompt = None;
+
+    if let Some(clean_prompt) = prompt.map(str::trim).filter(|p| !p.is_empty()) {
+        match preset.prompt_mode {
+            PromptMode::Positional => {
+                args.push(clean_prompt.to_string());
+            }
+            PromptMode::Flag => {
+                let flag = preset
+                    .prompt_flag
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|f| !f.is_empty())
+                    .unwrap_or("--prompt");
+                args.push(flag.to_string());
+                args.push(clean_prompt.to_string());
+            }
+            PromptMode::Stdin => {
+                stdin_prompt = Some(format!("{clean_prompt}\n"));
+            }
+            PromptMode::None => {}
+        }
+    }
+
+    LaunchInvocation {
+        program: preset.command.clone(),
+        args,
+        env: preset
+            .env
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+        stdin_prompt,
+    }
+}
+
+/// Produces deterministic, collision-free branch and worktree label assignments for fan-out runs.
+pub fn plan_fanout_worktrees(
+    prompt: &str,
+    preset_ids: &[String],
+    existing_branches: &[String],
+) -> Vec<FanOutPlan> {
+    let prompt_slug = slugify_prompt(prompt);
+    let mut used: HashSet<String> = existing_branches
+        .iter()
+        .map(|b| b.to_ascii_lowercase())
+        .collect();
+
+    let mut plans = Vec::with_capacity(preset_ids.len());
+    for raw_id in preset_ids {
+        let preset_slug = sanitize_branch_token(raw_id);
+        let base_branch = format!("fanout/{prompt_slug}-{preset_slug}");
+        let mut candidate = base_branch.clone();
+        let mut suffix = 2usize;
+        while used.contains(&candidate.to_ascii_lowercase()) {
+            candidate = format!("{base_branch}-{suffix}");
+            suffix += 1;
+        }
+        used.insert(candidate.to_ascii_lowercase());
+        plans.push(FanOutPlan {
+            preset_id: raw_id.clone(),
+            label: format!("{raw_id}: {prompt_slug}"),
+            branch: candidate,
+        });
+    }
+    plans
+}
+
+fn slugify_prompt(prompt: &str) -> String {
+    let mut slug = String::new();
+    let mut prev_dash = false;
+    for ch in prompt.trim().chars() {
+        if ch.is_ascii_alphanumeric() {
+            slug.push(ch.to_ascii_lowercase());
+            prev_dash = false;
+        } else if !prev_dash && !slug.is_empty() {
+            slug.push('-');
+            prev_dash = true;
+        }
+        if slug.len() >= 24 {
+            break;
+        }
+    }
+    let trimmed = slug.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        "task".into()
+    } else {
+        trimmed
+    }
+}
+
+fn sanitize_branch_token(raw: &str) -> String {
+    let out: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        "agent".into()
+    } else {
+        trimmed
+    }
+}
+
+pub fn default_shell_name() -> String {
     #[cfg(windows)]
     {
         "pwsh.exe".into()
@@ -122,13 +236,64 @@ mod tests {
     use super::*;
 
     #[test]
-    fn contains_required_builtin_presets() {
-        let presets = builtin_presets();
+    fn loads_builtin_toml_presets_with_valid_patterns() {
+        let presets = load_presets_from_toml(BUILTIN_PRESETS_TOML).expect("valid builtin TOML");
         let ids: Vec<&str> = presets.iter().map(|p| p.id.as_str()).collect();
         for req in [
             "claude", "codex", "gemini", "cursor", "opencode", "aider", "shell",
         ] {
             assert!(ids.contains(&req), "missing preset {req}");
         }
+    }
+
+    #[test]
+    fn merges_custom_toml_presets_and_builds_prompt_invocations() {
+        let base = builtin_presets();
+        let custom_toml = r#"
+            [[presets]]
+            id = "gemini"
+            name = "Gemini Custom"
+            command = "gemini"
+            args = ["--sandbox"]
+            icon = "diamond"
+            prompt_mode = "flag"
+            prompt_flag = "-i"
+            env = { GEMINI_MODEL = "pro" }
+
+            [[presets]]
+            id = "mock"
+            name = "Mock Agent"
+            command = "node"
+            args = ["agent.mjs"]
+            prompt_mode = "positional"
+        "#;
+        let custom = load_presets_from_toml(custom_toml).expect("parse custom TOML");
+        let merged = merge_presets(base, &custom).expect("merge presets");
+        assert_eq!(merged.len(), 8);
+
+        let gemini = merged.iter().find(|p| p.id == "gemini").expect("gemini");
+        let inv = build_launch_invocation(gemini, Some("Fix auth bug"));
+        assert_eq!(inv.program, "gemini");
+        assert_eq!(inv.args, vec!["--sandbox", "-i", "Fix auth bug"]);
+        assert_eq!(inv.env, vec![("GEMINI_MODEL".into(), "pro".into())]);
+        assert!(inv.stdin_prompt.is_none());
+
+        let shell = merged.iter().find(|p| p.id == "shell").expect("shell");
+        let shell_inv = build_launch_invocation(shell, Some("echo hi"));
+        assert!(shell_inv.args.is_empty());
+        assert_eq!(shell_inv.stdin_prompt.as_deref(), Some("echo hi\n"));
+    }
+
+    #[test]
+    fn plans_collision_free_fanout_branches() {
+        let plans = plan_fanout_worktrees(
+            "Refactor Auth & Tests!",
+            &["claude".into(), "claude".into(), "gemini".into()],
+            &["main".into(), "fanout/refactor-auth-tests-claude".into()],
+        );
+        assert_eq!(plans.len(), 3);
+        assert_eq!(plans[0].branch, "fanout/refactor-auth-tests-claude-2");
+        assert_eq!(plans[1].branch, "fanout/refactor-auth-tests-claude-3");
+        assert_eq!(plans[2].branch, "fanout/refactor-auth-tests-gemini");
     }
 }

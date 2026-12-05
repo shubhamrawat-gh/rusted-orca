@@ -1,0 +1,83 @@
+# Built-in CLI agent presets for Keel.
+# Users may override any preset by id or add custom presets via `[[agent_presets]]`
+# in `config.toml` (or `agents.toml` in the Keel config directory).
+
+[[presets]]
+id = "claude"
+name = "Claude Code"
+command = "claude"
+args = []
+icon = "sparkles"
+prompt_mode = "positional"
+working_patterns = ["Thinking|Reading|Editing|Running"]
+needs_input_patterns = ["(?i)(allow|approve|permission|y/n)"]
+done_patterns = ["^\\s*>\\s*$"]
+
+[[presets]]
+id = "codex"
+name = "Codex"
+command = "codex"
+args = []
+icon = "cpu"
+prompt_mode = "positional"
+working_patterns = ["Working|Executing"]
+needs_input_patterns = ["(?i)(approve|confirm|y/n)"]
+done_patterns = ["^\\s*›\\s*$"]
+
+[[presets]]
+id = "gemini"
+name = "Gemini CLI"
+command = "gemini"
+args = []
+icon = "diamond"
+prompt_mode = "flag"
+prompt_flag = "-i"
+working_patterns = ["✦|⏲|Thinking"]
+needs_input_patterns = ["✋|(?i)(action required|permission)"]
+done_patterns = ["◇"]
+
+[[presets]]
+id = "cursor"
+name = "Cursor Agent"
+command = "cursor-agent"
+args = []
+icon = "terminal"
+prompt_mode = "positional"
+working_patterns = ["Running|Generating"]
+needs_input_patterns = ["(?i)(approve|confirm)"]
+done_patterns = []
+
+[[presets]]
+id = "opencode"
+name = "OpenCode"
+command = "opencode"
+args = []
+icon = "code"
+prompt_mode = "flag"
+prompt_flag = "--prompt"
+working_patterns = ["Generating|Tool"]
+needs_input_patterns = ["(?i)(permission|confirm)"]
+done_patterns = []
+
+[[presets]]
+id = "aider"
+name = "Aider"
+command = "aider"
+args = []
+icon = "git-branch"
+prompt_mode = "flag"
+prompt_flag = "--message"
+working_patterns = ["Committing|Applying"]
+needs_input_patterns = ["\\(Y\\)es/\\(N\\)o"]
+done_patterns = ["^>\\s*$"]
+
+[[presets]]
+id = "shell"
+name = "Shell"
+command = "auto"
+args = []
+icon = "square-terminal"
+prompt_mode = "stdin"
+working_patterns = []
+needs_input_patterns = []
+done_patterns = []

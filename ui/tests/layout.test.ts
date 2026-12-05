@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildBalancedSplitTree,
   clampSplitRatio,
   closePane,
   collectPaneRects,
@@ -85,4 +86,27 @@ test('reconcileLayoutWithSessions preserves live splits on reload and prunes dea
     collectPaneRects(reconciled.tabs[1].root).map((r) => r.sessionId),
     ['s4']
   );
+});
+
+test('buildBalancedSplitTree creates equal side-by-side panes for N agents', () => {
+  assert.equal(buildBalancedSplitTree([]), null);
+
+  const three = buildBalancedSplitTree(['a1', 'a2', 'a3']);
+  assert.ok(three);
+  const rects3 = collectPaneRects(three);
+  assert.equal(rects3.length, 3);
+  assert.deepEqual(
+    rects3.map((r) => r.sessionId),
+    ['a1', 'a2', 'a3']
+  );
+  // Each column spans full height and roughly 1/3 width.
+  for (const r of rects3) {
+    assert.equal(r.y0, 0);
+    assert.equal(r.y1, 1);
+    assert.ok(Math.abs((r.x1 - r.x0) - 1 / 3) < 0.02);
+  }
+
+  const five = buildBalancedSplitTree(['a1', 'a2', 'a3', 'a4', 'a5']);
+  assert.ok(five);
+  assert.equal(collectPaneRects(five).length, 5);
 });

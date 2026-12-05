@@ -1064,6 +1064,7 @@ name = "engine-agents"
 version = "0.1.0"
 dependencies = [
  "engine-protocol",
+ "proptest",
  "regex",
  "serde",
  "serde_json",

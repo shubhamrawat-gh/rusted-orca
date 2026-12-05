@@ -53,12 +53,41 @@ export interface TerminalSessionInfo {
   agent_status: AgentStatus;
 }
 
+export type PromptMode = 'positional' | 'flag' | 'stdin' | 'none';
+
+export interface AgentPreset {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  env: Record<string, string>;
+  icon: string;
+  prompt_mode: PromptMode;
+  prompt_flag: string | null;
+  working_patterns: string[];
+  needs_input_patterns: string[];
+  done_patterns: string[];
+}
+
+export interface FanOutLaunchItem {
+  preset_id: string;
+  worktree: WorktreeInfo;
+  session: TerminalSessionInfo;
+}
+
+export interface FanOutResult {
+  prompt: string;
+  items: FanOutLaunchItem[];
+}
+
 export interface BootstrapPayload {
   app_name: string;
   protocol_version: number;
   theme: 'dark' | 'light';
+  notifications_muted: boolean;
   hud: HudSnapshot;
   shells: ShellOption[];
+  presets: AgentPreset[];
   projects: ProjectInfo[];
   worktrees: WorktreeInfo[];
   sessions: TerminalSessionInfo[];
@@ -75,6 +104,15 @@ export type EngineEvent =
       previous: AgentStatus;
       current: AgentStatus;
       title: string;
+      notification_body?: string | null;
+    }
+  | {
+      kind: 'agent_notification';
+      session_id: string;
+      worktree_id: string;
+      status: AgentStatus;
+      title: string;
+      body: string;
     }
   | { kind: 'worktree_updated'; worktree: WorktreeInfo }
   | { kind: 'hud_updated'; hud: HudSnapshot }
