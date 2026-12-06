@@ -1,72 +1,100 @@
-# Keel
+<div align="center">
 
-**Keel** (`keel`) is a fast, lightweight, Rust-native **Agent Development Environment (ADE)** for running multiple CLI coding agents in parallel across isolated git worktrees, with hardware-accelerated terminals, zero runtime telemetry, and local IPC control.
+<br />
 
-Built with a pure-Rust engine (`crates/engine-*`), **Tauri v2**, **Svelte 5**, **`xterm.js`** (WebGL on active panes only), and lazy-loaded **CodeMirror 6**.
+<img src="docs/assets/keel-logo.png" width="84" height="84" alt="Keel logo" />
+
+<h1>Keel</h1>
+
+<p>
+  <strong>A Rust-native workspace for orchestrating parallel CLI coding agents across isolated git worktrees.</strong>
+</p>
+
+<p>
+  <a href="#overview">Overview</a> &nbsp;·&nbsp;
+  <a href="#architecture">Architecture</a> &nbsp;·&nbsp;
+  <a href="#benchmarks">Benchmarks</a> &nbsp;·&nbsp;
+  <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
+  <a href="#cli">CLI</a> &nbsp;·&nbsp;
+  <a href="#configuration">Configuration</a>
+</p>
+
+<br />
+
+<img src="docs/assets/status-pulse.svg" alt="Keel runtime telemetry: 11.5 MiB engine RSS, 0.90 ms p50 echo, 60 KiB per hidden terminal, 4.07 MiB installer" />
+
+<br /><br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workspace-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/workspace-light.png" />
+  <img src="docs/assets/workspace-dark.png" width="100%" alt="Keel multi-worktree agent and terminal workbench" />
+</picture>
+
+<p>
+  <sub>Isolated git worktrees, hardware-accelerated split terminals, event-driven git review, and a live Resource HUD.</sub>
+</p>
+
+</div>
+
+<br />
+
+## Overview
+
+Keel separates terminal ownership, git execution, agent telemetry, and persistence into a pure-Rust engine (`crates/engine-*`), leaving the desktop interface and CLI as thin, replaceable clients.
+
+| Capability | Design |
+|---|---|
+| **Isolated Worktrees** | Recent-first project registry in SQLite WAL (`state.sqlite`), porcelain-v2 worktree lifecycle, branch and ahead/behind tracking, and natural worktree ordering. |
+| **Engine-Owned Terminals** | Native ConPTY and POSIX PTY sessions (`portable-pty`) owned in Rust with `4 MiB` fixed ring buffers, raw binary `Vec<u8>` Tauri IPC streaming, uncontended flush fast-paths, infinite H/V binary splits, and WebGL rendering strictly on visible panes. |
+| **Agent Orchestration** | Built-in presets for `claude`, `codex`, `gemini`, `cursor`, `opencode`, `aider`, and `shell`, multi-worktree **Fan-Out**, real-time OSC/BEL/regex status detection (`idle` · `working` · `needs-input` · `done` · `exited`), nested worker depth guards, and local CLI skill installation. |
+| **Zero-Polling Workspace** | Event-driven `notify` watcher (`250 ms` debounce), file & hunk-level Git stage/unstage/discard, lazy CodeMirror 6 (`Mod+S`), fuzzy Jump & Quick-Open palettes (`Mod+K`, `Mod+P` with `path:line:col`), DPAPI-sealed provider keys, and hot-reloaded TOML configuration. |
+| **Local-First Control** | Cross-platform JSON-RPC control (`keel` CLI) over user-scoped Windows named pipes or Unix domain sockets, paired with zero runtime telemetry. |
 
 ---
 
-## Core Capabilities (Phase 1)
+## Architecture
 
-- **Projects & Isolated Git Worktrees:** Recent-first repository registry persisted in SQLite WAL (`state.sqlite`); create, list, rename, refresh, and safely delete linked git worktrees with branch/dirty/ahead-behind counters.
-- **Engine-Owned Terminals:** Native ConPTY (Windows 11) and POSIX PTY (`portable-pty`) sessions owned in Rust (surviving UI tab switches and reloads) with raw binary Tauri IPC streaming (`Vec<u8>`, zero JSON/base64 on the hot path), fixed per-session memory ring buffers (default `4 MiB`), multi-tab & infinite binary H/V splits, drag-resize, spatial pane navigation, pane zoom, WebGL rendering on visible panes only, bracketed paste, mouse reporting, 24-bit color, OSC titles/hyperlinks, and scrollback search.
-- **Multi-Shell Support:** Auto-discovers PowerShell 7, Windows PowerShell, Command Prompt, Git Bash, and WSL on Windows (`zsh`, `bash`, `fish`, `sh` on macOS/Linux).
-- **TOML Agent Launcher & Side-by-Side Fan-Out:** Ships presets for Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, Aider, and Shell (`presets.toml`, extendable via `config.toml` or `agents.toml`). One click launches an agent inside the active worktree, or **Fan-Out** sends one prompt to N chosen agents across N isolated new worktrees rendered side-by-side.
-- **Real-Time Status & Notifications:** Tracks `idle | working | needs-input | done | exited` via OSC titles/spinners, OSC 9/777, standalone `BEL`, ANSI-stripped visible lines, and per-preset regexes; fires native OS notifications + toasts once per `NeedsInput` / `Done` transition (with mute toggle).
-- **Git Review Panel & Hunk Staging:** Event-driven active-worktree file watcher (`notify-debouncer-mini`), staged/unstaged file lists, lazy unified + split diff viewer, file-level and **hunk-level** stage/unstage/discard (with confirmation), and commits executed via the system `git` CLI.
-- **File Explorer & Lazy CodeMirror 6 Editor:** Confined worktree file browser with drag-path-to-terminal pasting and syntax-highlighted editor (`Ctrl+S` save).
-- **Command Palette (`Mod+K`), Hot-Reloaded TOML Settings (`Mod+,`), CLI (`keel`), and Resource HUD:** Fuzzy quick-open across commands, worktrees, sessions, agents, and active files; hot-reloaded `config.toml`; local named-pipe / Unix-socket JSON-RPC CLI; and status-bar Resource HUD showing engine RSS, total process-tree RSS, CPU, and per-session buffer sizes.
+<div align="center">
+  <img src="docs/assets/worktree-flow.svg" width="100%" alt="Keel architecture flow from isolated worktrees through engine-core to Tauri UI and CLI" />
+</div>
 
----
+<br />
 
-## Prerequisites
+Keel compiles as a 9-crate Rust workspace (`unsafe_code = "deny"`, `mimalloc` global allocator) paired with a React 19 + TypeScript + Tailwind CSS v4 + Zustand v5 frontend.
 
-- **Rust** (`stable` toolchain, Rust 2021+, `rustfmt`, `clippy`)
-- **Node.js 24+** and **pnpm 11+**
-- **Git 2.25+**
-- **ripgrep (`rg`)** for CI checks (`scripts/check-rebrand.sh`)
-- **Platform webview dependencies:**
-  - **Windows 11:** WebView2 Runtime (built into Windows 11) + MSVC Build Tools with Windows 10/11 SDK (or `x86_64-pc-windows-gnu` with WinLibs POSIX UCRT ahead of legacy MinGW on `PATH`, plus `--use-temp-file` `windres` wrapper if workspace path contains spaces — see [`docs/DECISIONS.md`](docs/DECISIONS.md))
-  - **Linux:** `libwebkit2gtk-4.1-dev`, `libappindicator3-dev`, `librsvg2-dev`, `patchelf`, `libssl-dev`
-  - **macOS:** Xcode Command Line Tools
+| Component | Responsibility |
+|---|---|
+| `crates/engine-protocol` | Versioned typed RPC envelopes (`PROTOCOL_VERSION`), IPC framing, and shared domain events |
+| `crates/engine-store` | Hot-reloaded TOML configuration (`config.toml`), SQLite WAL state (`state.sqlite`), and sealed provider secret storage |
+| `crates/engine-pty` | Dedicated OS blocking-read threads per PTY, `4 MiB` ring buffers, `8 ms / 64 KiB` bulk coalescing, and multi-shell discovery |
+| `crates/engine-git` | Argument-array `git` runner, porcelain-v2 parsers, and bounded unified/split diff & hunk engine |
+| `crates/engine-agents` | Embedded TOML presets, OSC/ANSI/regex status tracker, permission mapping, fan-out planning, and worker depth guards |
+| `crates/engine-core` | UI-agnostic `Engine`, debounced `notify` filesystem watchers, confined file explorer, quick-open ranking, voice/account helpers, and Resource HUD |
+| `crates/engine-ipc` | Cross-platform local named-pipe / Unix-domain-socket JSON-RPC server |
+| `crates/app` | Tauri v2 desktop binary (`keel-app`) with raw binary terminal channels and strict CSP |
+| `crates/cli` | Standalone thin CLI binary (`keel`) |
+| `ui/` | React 19 + Vite + `xterm.js` 6 (WebGL on visible panes) + lazy-loaded CodeMirror 6 |
 
----
-
-## Quick Start & Development
-
-```bash
-# 1. Install frontend dependencies
-pnpm --dir ui install
-
-# 2. Launch desktop app in dev mode (or from repo root with cargo-tauri installed)
-cargo tauri dev
-```
-
-Release binary & bundle build:
-
-```bash
-pnpm --dir ui build
-cargo build --workspace --release
-# Optional installer packaging (requires platform bundle tools: NSIS/WiX on Windows, AppImage/deb tools on Linux, Xcode on macOS):
-cargo tauri build
-```
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the threading model and security boundaries, and [`docs/PORTED_UNITS.md`](docs/PORTED_UNITS.md) for verified recorded-parity fixtures.
 
 ---
 
-## Verification & Benchmarking
+## Benchmarks
 
-Run all quality gates:
+Measured on the Release LTO build (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`, `strip = true`, `mimalloc`) on Windows 11 (`x86_64`). Full methodology and process-tree attribution live in [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md).
 
-```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-node --test ui/tests/*.test.ts
-pnpm --dir ui check && pnpm --dir ui build
-bash scripts/check-rebrand.sh
-```
+| Metric | Budget | Measured |
+|---|---|---|
+| **Startup (window / live IPC)** | `< 700 ms` | **`85 ms`** window / **`551 ms`** IPC *(median)* |
+| **Pure Rust Engine RSS (idle / 4 terms)** | `< 40 MB` | **`11.53 MiB`** idle / **`17.41 MiB`** (4 terms) |
+| **Extra RAM per Hidden Terminal** | `< 3 MB` | **`60.0 KiB`** engine / **`192 KiB`** host |
+| **Keystroke-to-Echo Latency** | `< 16 ms` (`p95`) | **`0.90 ms`** (`p50`) / **`16.42 ms`** (`p95`) · **`0.89 ms`** during flood |
+| **100 MiB ConPTY Stream Flood** | Bounded ring, responsive | **`115.34 MB`** in `6.72 s` · ring capped at **`4.00 MiB`** |
+| **8-Terminal Concurrent Soak (`10 s`)** | Zero leaks / crashes | **`648`** writes · **`0`** exits · **`+56 KiB`** RSS drift |
+| **Release Artifacts** | `< 30 MB` | **`4.07 MiB`** NSIS setup · **`11.54 MiB`** `keel-app` + **`1.05 MiB`** `keel` |
 
-Run the automated benchmark & 8-terminal soak suite (`docs/BENCHMARKS.md`):
+Reproduce locally:
 
 ```powershell
 # Windows 11
@@ -80,53 +108,46 @@ bash scripts/bench.sh --soak-secs 10
 
 ---
 
-## User Guide
+## Quick Start
 
-### Default Keyboard Shortcuts (`Mod` = `Ctrl` on Windows/Linux, `Cmd` on macOS)
+**Prerequisites:** Rust (`stable`, `rustfmt`, `clippy`), Node.js `24+`, `pnpm` `11+`, Git `2.25+`, and `ripgrep` (`rg`).
 
-| Action | Default Binding | Config Key |
-|---|---|---|
-| Open Command Palette | `Mod+K` | `command_palette` |
-| Open Settings | `Mod+,` | `open_settings` |
-| New Terminal Tab | `Mod+Shift+T` | `new_tab` |
-| Split Pane Right | `Mod+Shift+D` | `split_right` |
-| Split Pane Down | `Mod+Shift+E` | `split_down` |
-| Close Focused Pane | `Mod+Shift+W` | `close_pane` |
-| Zoom / Unzoom Pane | `Mod+Shift+Z` | `zoom_pane` |
-| Toggle Git Panel | `Mod+Shift+G` | `toggle_git` |
-| Toggle Files Explorer | `Mod+Shift+B` | `toggle_files` |
-| Focus Neighboring Pane | `Mod+Alt+Arrow` | Built-in spatial navigation |
-| Cycle Tabs | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Built-in tab switcher |
+<details>
+<summary>Platform WebView &amp; toolchain requirements</summary>
 
-### Hot-Reloaded TOML Configuration
+- **Windows 11:** WebView2 Runtime + MSVC Build Tools with Windows 10/11 SDK (or `x86_64-pc-windows-gnu` with WinLibs POSIX UCRT — see [`docs/DECISIONS.md`](docs/DECISIONS.md))
+- **Linux:** `libwebkit2gtk-4.1-dev`, `libappindicator3-dev`, `librsvg2-dev`, `patchelf`, `libssl-dev`
+- **macOS:** Xcode Command Line Tools
 
-Keel stores configuration in your OS config directory under `keel/config.toml` (for example `%APPDATA%\keel\config.toml` on Windows or `~/.config/keel/config.toml` on Linux) and optional custom presets in `keel/agents.toml`. Editing either file externally—or saving via the **Settings** modal (`Mod+,`)—hot-reloads changes live without killing running terminals:
+</details>
 
-```toml
-theme = "dark" # or "light"
-font_family = "JetBrains Mono, Cascadia Code, Consolas, monospace"
-font_size = 13
-scrollback_cap_bytes = 4194304 # 4 MiB per PTY session
-notifications_muted = false
-default_shell = "powershell" # optional: auto-detect if omitted
-
-[keybindings]
-command_palette = "Mod+K"
-new_tab = "Mod+Shift+T"
-close_pane = "Mod+Shift+W"
-split_right = "Mod+Shift+D"
-split_down = "Mod+Shift+E"
-zoom_pane = "Mod+Shift+Z"
-open_settings = "Mod+,"
-toggle_git = "Mod+Shift+G"
-toggle_files = "Mod+Shift+B"
+```bash
+# Install UI dependencies and launch desktop app in development mode
+pnpm --dir ui install
+cargo tauri dev
 ```
 
-Custom or overridden presets can be added via `[[agent_presets]]` in `config.toml` or `[[presets]]` in `agents.toml` (`id`, `name`, `command`, `args`, `env`, `icon`, `prompt_mode = "positional" | "flag" | "stdin" | "none"`, `prompt_flag`, `working_patterns`, `needs_input_patterns`, `done_patterns`).
+Build release binaries and platform installers:
 
-### `keel` CLI Control
+```bash
+pnpm --dir ui build
+cargo build --workspace --release
 
-The `keel` CLI communicates directly with the running Keel desktop instance over a user-scoped Windows named pipe or Unix domain socket (`--endpoint` or `KEEL_IPC_ENDPOINT` overrides the socket path; `--json` outputs machine-readable JSON):
+# Optional platform installer bundle (NSIS/WiX, AppImage/deb, DMG/app)
+cargo tauri build
+```
+
+---
+
+## CLI
+
+The `keel` CLI talks directly to the running desktop instance over a user-scoped Windows named pipe or Unix domain socket. Pass `--endpoint` (or set `KEEL_IPC_ENDPOINT`) to target a custom socket, and `--json` for machine-readable output.
+
+<div align="center">
+  <img src="docs/assets/cli-session.svg" width="100%" alt="Keel CLI workflow creating a worktree and launching Claude Code" />
+</div>
+
+<br />
 
 ```bash
 keel status --json
@@ -141,27 +162,86 @@ keel term read <SESSION_ID> [--max-bytes 65536]
 
 ---
 
-## Workspace & Documentation Map
+## Shortcuts
 
-- `crates/engine-protocol` — Versioned RPC, IPC framing, and event schema
-- `crates/engine-store` — Hot-reloaded TOML config (`config.toml`) and SQLite WAL persistence (`state.sqlite`)
-- `crates/engine-pty` — ConPTY/PTY manager, fast-path reader & bounded ring buffers
-- `crates/engine-git` — Porcelain-v2 parsers, bounded diff/hunk engine, worktree & `git` CLI runner
-- `crates/engine-agents` — TOML agent presets, OSC/ANSI/regex status tracker, fan-out planning
-- `crates/engine-core` — UI-agnostic `Engine`, file explorer backend, filesystem watchers, resource HUD
-- `crates/engine-ipc` — Cross-platform local named-pipe / Unix-socket JSON-RPC server
-- `crates/app` — Tauri v2 desktop binary (`keel-app`)
-- `crates/cli` — Thin CLI binary (`keel`)
-- `ui/` — Svelte 5 + Vite workbench UI
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Crate graph & IPC architecture
-- [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) — Release LTO benchmarks & budget comparison
-- [`docs/DECISIONS.md`](docs/DECISIONS.md) — Autonomous engineering decisions log
-- [`docs/PORTED_UNITS.md`](docs/PORTED_UNITS.md) — `rust-anything` recorded-parity units ledger
-- [`docs/PROGRESS.md`](docs/PROGRESS.md) — Per-milestone verification log
-- [`docs/PHASE2.md`](docs/PHASE2.md) — Prioritized Phase 2 roadmap
+`Mod` maps to `Ctrl` on Windows/Linux and `Cmd` on macOS. Bindings are customizable via `config.toml` or the Settings view (`Mod+,`).
+
+| Action | Default Binding | Config Key |
+|---|---|---|
+| Command Palette (`Search everything`) | `Mod+K` | `command_palette` |
+| Quick Open File (`path:line:col`) | `Mod+P` | Built-in |
+| Open Settings | `Mod+,` | `open_settings` |
+| New Terminal Tab | `Mod+T` / `Mod+Shift+T` | `new_tab` |
+| Create Worktree | `Mod+N` / `Mod+Shift+N` | Built-in |
+| Split Pane Right / Down | `Mod+Shift+D` / `Alt+Shift+D` | `split_right` / `split_down` |
+| Close Focused Pane | `Mod+W` / `Mod+Shift+W` | `close_pane` |
+| Zoom / Unzoom Pane | `Mod+Shift+Z` / `Mod+Shift+Enter` | `zoom_pane` |
+| Focus Neighboring Pane | `Mod+Alt+Arrow` / `Mod+[` `Mod+]` | Built-in |
+| Toggle Left / Right Sidebar | `Mod+B` / `Mod+L` | Built-in |
+| Toggle Source Control / Files | `Mod+Shift+G` / `Mod+Shift+E` | `toggle_git` / `toggle_files` |
+| Search Terminal Scrollback | `Mod+F` | Built-in |
+| Cycle Tabs / Worktrees | `Ctrl+Tab` / `Mod+Shift+Up/Down` | Built-in |
+| Voice Dictation | `Alt+Space` | `dictation` |
 
 ---
 
-## Licensing & Attribution
+## Configuration
+
+Keel stores configuration in `%APPDATA%\keel\config.toml` on Windows, `~/.config/keel/config.toml` on Linux, and `~/Library/Application Support/keel/config.toml` on macOS (plus optional `agents.toml`). Edits hot-reload live without interrupting active terminals.
+
+<details>
+<summary>Example <code>config.toml</code> &amp; custom agent presets</summary>
+
+```toml
+theme = "dark" # or "light"
+font_family = "JetBrains Mono, Cascadia Code, Consolas, monospace"
+font_size = 13
+scrollback_cap_bytes = 4194304 # 4 MiB per PTY session
+notifications_muted = false
+# default_shell = "pwsh" # auto-detected when omitted
+
+[keybindings]
+command_palette = "Mod+K"
+new_tab = "Mod+Shift+T"
+close_pane = "Mod+Shift+W"
+split_right = "Mod+Shift+D"
+split_down = "Mod+Shift+E"
+zoom_pane = "Mod+Shift+Z"
+open_settings = "Mod+,"
+toggle_git = "Mod+Shift+G"
+toggle_files = "Mod+Shift+B"
+dictation = "Alt+Space"
+```
+
+Add or override agent definitions via `[[agent_presets]]` in `config.toml` or `[[presets]]` in `agents.toml` (`id`, `name`, `command`, `args`, `env`, `icon`, `prompt_mode = "positional" | "flag" | "stdin" | "none"`, `prompt_flag`, `working_patterns`, `needs_input_patterns`, `done_patterns`).
+
+</details>
+
+<details>
+<summary>Verification &amp; CI quality gates</summary>
+
+```bash
+pnpm --dir ui install
+node --test ui/tests/*.test.ts
+pnpm --dir ui check && pnpm --dir ui build
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+bash scripts/check-rebrand.sh
+```
+
+</details>
+
+---
+
+## Documentation & License
+
+| Document | Contents |
+|---|---|
+| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Crate dependency graph, threading model, and security boundaries |
+| [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) | Release LTO benchmark numbers and profiling notes |
+| [`docs/DECISIONS.md`](docs/DECISIONS.md) | Engineering decisions log |
+| [`docs/PORTED_UNITS.md`](docs/PORTED_UNITS.md) | Recorded-parity verification ledger (`tests/fixtures/recorded/`) |
+| [`docs/PHASE2.md`](docs/PHASE2.md) | Phase 2 roadmap |
 
 Licensed under the MIT License. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for upstream MIT copyright and attribution notices.
