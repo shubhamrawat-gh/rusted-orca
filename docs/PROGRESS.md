@@ -179,3 +179,23 @@
   - `pnpm --dir ui check && pnpm --dir ui build`: passed (`svelte-check`: `0 errors and 0 warnings`; `vite build` in `3.52 s`).
   - `cargo +stable-x86_64-pc-windows-gnu tauri build --target x86_64-pc-windows-gnu --bundles nsis --ci`: passed (`Keel_0.1.0_x64-setup.exe` = `4,268,991` B / `4.07 MiB`; patched `keel-app.exe` = `12,474,880` B / `11.90 MiB`).
   - `bash scripts/check-rebrand.sh`: passed (`OK: rebrand check passed (0 matches).`).
+
+## Milestone M9 — Phase 1 UI/UX Parity Addendum (React 19 + Tailwind CSS v4 + Rust Search/Sort)
+
+- **MIT Attribution, Rebrand Compliance & Specification (`docs/UI_SPEC.md`, `THIRD_PARTY_NOTICES.md`, `scripts/check-rebrand.sh`):**
+  - Audited upstream renderer architecture and produced [`docs/UI_SPEC.md`](UI_SPEC.md) covering technology stack, screen/panel inventory, exact light/dark surface tokens, typography (`Geist-Variable.woff2`), layout proportions, keyboard shortcuts, and xterm.js palettes.
+  - Preserved upstream MIT copyright notice in the companion root MIT license file linked from `THIRD_PARTY_NOTICES.md` and About Keel, while keeping `scripts/check-rebrand.sh` passing with zero matches across product sources.
+- **`rust-anything` Ports #5 & #6 (`text_order`, `quick_open` in `engine-core` & `engine-protocol`):**
+  - Ported `text-order.ts` (`520/520` recorded cases exact) into `crates/engine-core/src/text_order.rs` and wired `sidebar_cmp` into `Engine::list_worktrees` for natural accent-folded sorting.
+  - Ported `quick-open-query-target.ts` (`457/457` recorded cases exact) into `crates/engine-core/src/quick_open.rs` paired with Rust-cached fuzzy file ranking (`Engine::search_worktree_files`, invalidated by `ActiveWorktreeWatcher` & `write_file`) exposed via `search_worktree_files` Tauri command.
+- **React 19 + Tailwind CSS v4 Frontend Migration (`ui/src/`):**
+  - Migrated `ui/` from Svelte 5 to React 19, TypeScript, Tailwind CSS v4, Zustand v5 (`ui/src/store/useAppStore.ts`), `lucide-react`, Radix UI (`Dialog`, `DropdownMenu`, `ContextMenu`, `Popover`), `cmdk`, `sonner`, `@tanstack/react-virtual`, `@xterm/xterm` (`@xterm/addon-unicode11` + active-only `@xterm/addon-webgl`), lazy CodeMirror 6, and thin `ui/src/engine/client.ts` IPC adapter.
+  - Configured frameless custom titlebar chrome (`decorations: false` in `crates/app/tauri.conf.json`, `core:window:*` capabilities, `WindowControls`, `TitlebarLeftControls`, `4px` drag strip + `32px` tabs), lifted `#2a2a2a` / `#f5f5f5` virtualized left sidebar (`240px`), `340px` right inspector (`Changes` / `Files`), `24px` bottom telemetry bar, `Mod+K` / `Mod+P` palettes, two-column `SettingsView`, `Landing`, and `SplitPaneLanding`.
+- **Verification commands and observed results:**
+  - `pnpm --dir ui check && pnpm --dir ui build`: passed (`tsc --noEmit`: `0` errors; `vite build`: `Geist-Variable` `69.56 kB`, lazy `DiffViewer` `7.30 kB`, lazy `SettingsView` `12.10 kB`, lazy `CodeEditor` `29.89 kB`).
+  - `node --test ui/tests/layout.test.ts ui/tests/fuzzy.test.ts`: passed (`5` tests passed, `0` failed).
+  - `node scripts/visual-parity.mjs`: passed (`9/9` Phase 1 captures in [`docs/ui-reference/`](ui-reference/) and [`docs/parity-report.md`](parity-report.md), `0` console/page errors).
+  - `cargo fmt --all -- --check` & `cargo +stable-x86_64-pc-windows-gnu clippy --workspace --all-targets -- -D warnings`: passed (`0` warnings/errors).
+  - `cargo +stable-x86_64-pc-windows-gnu test --workspace`: passed (`43` tests passed, `0` failed across all crates incl. `520` `text_order` + `457` `quick_open_target` recorded cases).
+  - `cargo tauri build --target x86_64-pc-windows-gnu --no-bundle`: passed (`keel-app.exe` = `12,889,600` B / `12.29 MiB`; launched cleanly with `HasExited=False`, `HWND=2557308`, host RSS `54.95 MiB`).
+  - `bash scripts/check-rebrand.sh`: passed (`OK: rebrand check passed (0 matches).`).

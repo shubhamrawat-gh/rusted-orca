@@ -4,14 +4,21 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use engine_core::Engine;
+use engine_core::{
+    accounts::ProviderAccountsSnapshot,
+    computer_use::ComputerUseStatus,
+    onboarding::OnboardingProgressSnapshot,
+    skills::AgentSkillStatus,
+    voice::{DictationProcessResult, SpeechModelInfo},
+    Engine,
+};
 use engine_ipc::{start_ipc_server, IpcServerHandle};
 use engine_protocol::{
     AgentPreset, AgentStatus, EngineEvent, FanOutResult, FileDiff, FileDocument, FileTreeEntry,
-    GitWorktreeDetails, ProjectInfo, ResourceHudSnapshot, ShellOption, TerminalSessionInfo,
-    WorktreeInfo, PROTOCOL_VERSION,
+    GitWorktreeDetails, ProjectInfo, QuickOpenSearchResult, ResourceHudSnapshot, ShellOption,
+    TerminalSessionInfo, WorktreeInfo, PROTOCOL_VERSION,
 };
-use engine_store::{app_config_dir, load_or_create_config, AppConfig};
+use engine_store::{app_config_dir, load_or_create_config, AppConfig, ProviderSecretStatus};
 use mimalloc::MiMalloc;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
@@ -112,7 +119,7 @@ async fn pick_project_folder(
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
-        .set_title("Select Git Repository")
+        .set_title("Select Project Folder or Git Repository")
         .set_parent(&window)
         .pick_folder(move |folder| {
             let path_str = folder
@@ -413,6 +420,24 @@ async fn launch_agent(
 }
 
 #[tauri::command]
+async fn install_agent_cli(
+    state: State<'_, AppState>,
+    worktree_id: Option<String>,
+    preset_id: String,
+    cols: u16,
+    rows: u16,
+) -> Result<TerminalSessionInfo, String> {
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        engine
+            .install_agent_cli(worktree_id.as_deref(), &preset_id, cols, rows)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("install task failed: {e}"))?
+}
+
+#[tauri::command]
 async fn fan_out_agents(
     state: State<'_, AppState>,
     project_id: String,
@@ -631,6 +656,20 @@ async fn list_worktree_files(
 }
 
 #[tauri::command]
+async fn search_worktree_files(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    query: String,
+    limit: Option<usize>,
+) -> Result<QuickOpenSearchResult, String> {
+    let cap = limit.unwrap_or(80);
+    run_engine_blocking(state.engine.clone(), "search_worktree_files", move |eng| {
+        eng.search_worktree_files(&worktree_id, &query, cap)
+    })
+    .await
+}
+
+#[tauri::command]
 fn get_config(state: State<'_, AppState>) -> AppConfig {
     state.engine.config()
 }
@@ -640,6 +679,225 @@ fn update_config(state: State<'_, AppState>, config: AppConfig) -> Result<AppCon
     state
         .engine
         .update_config(config)
+        .map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Serialize)]
+struct AgentCatalogResponse {
+    catalog: Vec<engine_core::AgentCatalogStatus>,
+    wsl_supported: bool,
+    wsl_distros: Vec<String>,
+}
+
+#[tauri::command]
+async fn get_onboarding_status(
+    state: State<'_, AppState>,
+) -> Result<OnboardingProgressSnapshot, String> {
+    run_engine_blocking(state.engine.clone(), "get_onboarding_status", |eng| {
+        Ok(eng.onboarding_status())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn mark_onboarding_step(
+    state: State<'_, AppState>,
+    step_id: String,
+    done: bool,
+) -> Result<OnboardingProgressSnapshot, String> {
+    run_engine_blocking(state.engine.clone(), "mark_onboarding_step", move |eng| {
+        eng.mark_onboarding_step(&step_id, done)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn detect_agent_catalog(state: State<'_, AppState>) -> Result<AgentCatalogResponse, String> {
+    run_engine_blocking(state.engine.clone(), "detect_agent_catalog", |eng| {
+        let (catalog, wsl_supported, wsl_distros) = eng.detect_agent_catalog_with_wsl();
+        Ok(AgentCatalogResponse {
+            catalog,
+            wsl_supported,
+            wsl_distros,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+async fn get_provider_accounts(
+    state: State<'_, AppState>,
+) -> Result<ProviderAccountsSnapshot, String> {
+    run_engine_blocking(state.engine.clone(), "get_provider_accounts", |eng| {
+        Ok(eng.provider_accounts_snapshot())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn add_managed_account(
+    state: State<'_, AppState>,
+    provider: String,
+    label: Option<String>,
+) -> Result<ProviderAccountsSnapshot, String> {
+    run_engine_blocking(state.engine.clone(), "add_managed_account", move |eng| {
+        eng.add_managed_account(&provider, label)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn select_managed_account(
+    state: State<'_, AppState>,
+    provider: String,
+    account_id: Option<String>,
+) -> Result<ProviderAccountsSnapshot, String> {
+    run_engine_blocking(state.engine.clone(), "select_managed_account", move |eng| {
+        eng.select_managed_account(&provider, account_id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn rename_managed_account(
+    state: State<'_, AppState>,
+    provider: String,
+    account_id: String,
+    display_name: Option<String>,
+) -> Result<ProviderAccountsSnapshot, String> {
+    run_engine_blocking(state.engine.clone(), "rename_managed_account", move |eng| {
+        eng.rename_managed_account(&provider, &account_id, display_name)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn remove_managed_account(
+    state: State<'_, AppState>,
+    provider: String,
+    account_id: String,
+) -> Result<ProviderAccountsSnapshot, String> {
+    run_engine_blocking(state.engine.clone(), "remove_managed_account", move |eng| {
+        eng.remove_managed_account(&provider, &account_id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn reorder_managed_accounts(
+    state: State<'_, AppState>,
+    provider: String,
+    ordered_ids: Vec<String>,
+) -> Result<ProviderAccountsSnapshot, String> {
+    run_engine_blocking(
+        state.engine.clone(),
+        "reorder_managed_accounts",
+        move |eng| eng.reorder_managed_accounts(&provider, ordered_ids),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn save_provider_secret(
+    state: State<'_, AppState>,
+    key: String,
+    plaintext: String,
+) -> Result<ProviderSecretStatus, String> {
+    run_engine_blocking(state.engine.clone(), "save_provider_secret", move |eng| {
+        eng.save_provider_secret(&key, &plaintext)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn delete_provider_secret(state: State<'_, AppState>, key: String) -> Result<bool, String> {
+    run_engine_blocking(state.engine.clone(), "delete_provider_secret", move |eng| {
+        eng.delete_provider_secret(&key)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn list_skill_statuses(state: State<'_, AppState>) -> Result<Vec<AgentSkillStatus>, String> {
+    run_engine_blocking(state.engine.clone(), "list_skill_statuses", |eng| {
+        Ok(eng.list_skill_statuses())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn install_agent_skill(
+    state: State<'_, AppState>,
+    skill_id: String,
+) -> Result<AgentSkillStatus, String> {
+    run_engine_blocking(state.engine.clone(), "install_agent_skill", move |eng| {
+        eng.install_skill(&skill_id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn get_computer_use_status(
+    state: State<'_, AppState>,
+    live_probe: Option<bool>,
+) -> Result<ComputerUseStatus, String> {
+    let live = live_probe.unwrap_or(false);
+    run_engine_blocking(
+        state.engine.clone(),
+        "get_computer_use_status",
+        move |eng| Ok(eng.computer_use_status(live)),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn get_voice_catalog(state: State<'_, AppState>) -> Result<Vec<SpeechModelInfo>, String> {
+    run_engine_blocking(state.engine.clone(), "get_voice_catalog", |eng| {
+        Ok(eng.voice_model_catalog())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn download_voice_model(
+    state: State<'_, AppState>,
+    model_id: String,
+) -> Result<SpeechModelInfo, String> {
+    run_engine_blocking(state.engine.clone(), "download_voice_model", move |eng| {
+        eng.download_voice_model(&model_id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn delete_voice_model(state: State<'_, AppState>, model_id: String) -> Result<bool, String> {
+    run_engine_blocking(state.engine.clone(), "delete_voice_model", move |eng| {
+        eng.delete_voice_model(&model_id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn process_dictation_test(
+    state: State<'_, AppState>,
+    samples: Vec<f32>,
+    sample_rate: u32,
+    sample_text: Option<String>,
+) -> Result<DictationProcessResult, String> {
+    run_engine_blocking(state.engine.clone(), "process_dictation_test", move |eng| {
+        eng.process_dictation_test(samples, sample_rate, sample_text)
+    })
+    .await
+}
+
+#[tauri::command]
+fn validate_openai_compatible_url(
+    state: State<'_, AppState>,
+    base_url: String,
+) -> Result<String, String> {
+    state
+        .engine
+        .validate_openai_compatible_url(&base_url)
         .map_err(|e| e.to_string())
 }
 
@@ -699,6 +957,7 @@ fn spawn_event_forwarder(app_handle: tauri::AppHandle, engine: Engine) {
 }
 
 fn main() {
+    engine_platform::pre_main_hardening();
     let env_filter = tracing_subscriber::EnvFilter::try_from_env("KEEL_LOG")
         .or_else(|_| tracing_subscriber::EnvFilter::try_from_default_env())
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
@@ -727,6 +986,32 @@ fn main() {
             ipc_server: Mutex::new(None),
         })
         .setup(move |app| {
+            if let Some(window) = app.get_webview_window("main") {
+                if let Ok(Some(monitor)) = window
+                    .current_monitor()
+                    .or_else(|_| window.primary_monitor())
+                {
+                    let work = monitor.work_area();
+                    if let Ok(cur) = window.outer_size() {
+                        let max_w = work.size.width.saturating_sub(24).max(900);
+                        let max_h = work.size.height.saturating_sub(24).max(520);
+                        let target_w = cur.width.min(max_w);
+                        let target_h = cur.height.min(max_h);
+                        if target_w != cur.width || target_h != cur.height {
+                            let _ = window.set_size(tauri::Size::Physical(
+                                tauri::PhysicalSize::new(target_w, target_h),
+                            ));
+                        }
+                        let x = work.position.x
+                            + ((work.size.width.saturating_sub(target_w)) / 2) as i32;
+                        let y = work.position.y
+                            + ((work.size.height.saturating_sub(target_h)) / 2) as i32;
+                        let _ = window.set_position(tauri::Position::Physical(
+                            tauri::PhysicalPosition::new(x, y),
+                        ));
+                    }
+                }
+            }
             let handle = app.handle().clone();
             spawn_event_forwarder(handle.clone(), event_engine);
             tauri::async_runtime::spawn(async move {
@@ -769,6 +1054,7 @@ fn main() {
             save_worktree_layout,
             list_agent_presets,
             launch_agent,
+            install_agent_cli,
             fan_out_agents,
             set_notifications_muted,
             watch_worktree,
@@ -785,8 +1071,28 @@ fn main() {
             read_worktree_file,
             write_worktree_file,
             list_worktree_files,
+            search_worktree_files,
             get_config,
             update_config,
+            get_onboarding_status,
+            mark_onboarding_step,
+            detect_agent_catalog,
+            get_provider_accounts,
+            add_managed_account,
+            select_managed_account,
+            rename_managed_account,
+            remove_managed_account,
+            reorder_managed_accounts,
+            save_provider_secret,
+            delete_provider_secret,
+            list_skill_statuses,
+            install_agent_skill,
+            get_computer_use_status,
+            get_voice_catalog,
+            download_voice_model,
+            delete_voice_model,
+            process_dictation_test,
+            validate_openai_compatible_url,
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {

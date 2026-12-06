@@ -27,6 +27,89 @@ export interface KeybindingsConfig {
   open_settings: string;
   toggle_git: string;
   toggle_files: string;
+  dictation: string;
+}
+
+export interface AgentsConfig {
+  default_surface: 'terminal' | 'chat' | string;
+  default_agent: string;
+  disabled_agents: string[];
+  permission_default: string;
+  permission_overrides: Record<string, string>;
+  cmd_overrides: Record<string, string>;
+  default_args: Record<string, string>;
+  default_env: Record<string, Record<string, string>>;
+  status_hooks_enabled: boolean;
+  check_cli_updates: boolean;
+  claude_subagent_navigation: boolean;
+  workspace_trust_enabled: boolean;
+  codex_share_history: boolean;
+  codex_terminal_isolation: boolean;
+  codex_shared_server_warning: boolean;
+  auto_generate_tab_titles: boolean;
+  delete_agent_history_with_workspace: boolean;
+  computer_awake_mode: 'off' | 'agent' | 'on' | string;
+  prompt_cache_timer_enabled: boolean;
+  prompt_cache_ttl_ms: number;
+  local_runtime: string;
+  wsl_distro: string | null;
+}
+
+export interface AccountsConfig {
+  automatic_switching: boolean;
+  local_runtime: string;
+  wsl_distro: string | null;
+  provider_order: Record<string, string[]>;
+  active_managed_ids: Record<string, string>;
+  managed_display_names: Record<string, Record<string, string>>;
+  claude_usage_polling: boolean;
+  claude_switch_running_sessions: 'ask' | 'restart' | 'keep' | string;
+  gemini_cli_oauth_enabled: boolean;
+  minimax_endpoint: 'overseas' | 'cn' | string;
+  minimax_group_id: string;
+  minimax_usage_models: string;
+  opencode_workspace_id: string;
+  zcode_plan_site: 'zai' | 'bigmodel' | string;
+}
+
+export interface OrchestrationConfig {
+  nested_worker_max_depth: number;
+  worker_auto_release_enabled: boolean;
+  coordinator_approvals_enabled: boolean;
+}
+
+export interface VoiceDictationTerm {
+  term: string;
+  heard_as: string | null;
+}
+
+export interface VoiceConfig {
+  enabled: boolean;
+  mode: 'auto' | 'hold' | 'toggle' | string;
+  model_source: 'local' | 'cloud' | string;
+  stt_model: string;
+  dictation_language: string;
+  microphone_device_id: string | null;
+  microphone_device_label: string | null;
+  stop_after_silence_seconds: number | null;
+  remove_filler_words: boolean;
+  dictation_repo_name_hint: boolean;
+  dictation_terms: VoiceDictationTerm[];
+  ai_cleanup: boolean;
+  ai_cleanup_agent: string | null;
+  ai_cleanup_consent_agent: string | null;
+  ai_cleanup_instructions: string;
+  dictation_correction_word: string;
+  speech_gpu: 'auto' | 'off' | string;
+  unload_model_after_minutes: number | null;
+  openai_compatible_base_url: string;
+  openai_compatible_model: string;
+}
+
+export interface OnboardingConfig {
+  completed_steps: string[];
+  dismissed_sidebar_prompt: boolean;
+  workspace_setup_script: string;
 }
 
 export interface AppConfig {
@@ -38,6 +121,142 @@ export interface AppConfig {
   default_shell: string | null;
   keybindings: KeybindingsConfig;
   agent_presets: AgentPreset[];
+  agents: AgentsConfig;
+  accounts: AccountsConfig;
+  orchestration: OrchestrationConfig;
+  voice: VoiceConfig;
+  onboarding: OnboardingConfig;
+}
+
+export interface OnboardingStepState {
+  id: string;
+  section: 'milestone' | 'setup' | string;
+  title: string;
+  subtitle: string;
+  description: string;
+  done: boolean;
+}
+
+export interface OnboardingProgressSnapshot {
+  done_count: number;
+  total: number;
+  first_incomplete_step_id: string | null;
+  steps: OnboardingStepState[];
+}
+
+export interface AgentCatalogStatus {
+  id: string;
+  name: string;
+  command: string;
+  installed: boolean;
+  resolved_path: string | null;
+  supported_permissions: string[];
+  default_full_access_flag: string | null;
+  docs_url: string;
+  install_command?: string | null;
+  install_available?: boolean;
+}
+
+export interface AgentCatalogResponse {
+  catalog: AgentCatalogStatus[];
+  wsl_supported: boolean;
+  wsl_distros: string[];
+}
+
+export interface ManagedProviderAccount {
+  id: string;
+  provider: string;
+  email: string;
+  display_name: string | null;
+  organization: string | null;
+  plan: string | null;
+  config_dir: string;
+  is_active: boolean;
+}
+
+export interface DetectedProviderStatus {
+  provider: string;
+  label: string;
+  signed_in: boolean;
+  email: string | null;
+  plan: string | null;
+  auth_source: string | null;
+  warning: string | null;
+}
+
+export interface ProviderSecretStatus {
+  key: string;
+  configured: boolean;
+  hint: string | null;
+  protection: string;
+}
+
+export interface ProviderAccountsSnapshot {
+  claude: ManagedProviderAccount[];
+  codex: ManagedProviderAccount[];
+  detected: DetectedProviderStatus[];
+  secrets: ProviderSecretStatus[];
+  system_claude_email: string | null;
+  system_codex_email: string | null;
+  codex_warning: string | null;
+}
+
+export interface AgentSkillTargetCoverage {
+  agent_id: string;
+  agent_name: string;
+  skill_dir: string;
+  installed: boolean;
+  agent_cli_detected: boolean;
+}
+
+export interface AgentSkillStatus {
+  id: string;
+  name: string;
+  description: string;
+  installed: boolean;
+  targets: AgentSkillTargetCoverage[];
+  install_command: string;
+}
+
+export interface ComputerUsePermissionState {
+  id: string;
+  label: string;
+  status: 'granted' | 'not-granted' | 'unsupported' | string;
+  detail: string;
+}
+
+export interface ComputerUseStatus {
+  platform: string;
+  ready: boolean;
+  execution_policy: string;
+  permissions: ComputerUsePermissionState[];
+  probe_summary: string | null;
+}
+
+export interface SpeechModelInfo {
+  id: string;
+  label: string;
+  provider: string;
+  model_type: string;
+  size_mb: number;
+  quality_tier: number | null;
+  quality_label: string;
+  languages_summary: string;
+  recommended: boolean;
+  downloaded: boolean;
+  file_name: string | null;
+  download_url: string | null;
+  license: string | null;
+}
+
+export interface DictationProcessResult {
+  rms: number;
+  peak: number;
+  wav_bytes: number;
+  raw_transcript: string;
+  cleaned_transcript: string;
+  provider_used: string;
+  elapsed_ms: number;
 }
 
 export interface ProjectInfo {
@@ -45,6 +264,7 @@ export interface ProjectInfo {
   name: string;
   path: string;
   last_opened_ms: number;
+  kind?: 'git' | 'folder' | string;
 }
 
 export interface WorktreeStatusSummary {
@@ -181,6 +401,27 @@ export interface FileDocument {
   size: number;
   truncated: boolean;
   is_binary: boolean;
+}
+
+export interface QuickOpenQueryTarget {
+  path_query: string;
+  line: number | null;
+  column: number | null;
+}
+
+export interface QuickOpenFileMatch {
+  name: string;
+  path: string;
+  abs_path: string;
+  score: number;
+  indices: number[];
+}
+
+export interface QuickOpenSearchResult {
+  target: QuickOpenQueryTarget;
+  is_absolute_path: boolean;
+  total_matches: number;
+  matches: QuickOpenFileMatch[];
 }
 
 export interface BootstrapPayload {

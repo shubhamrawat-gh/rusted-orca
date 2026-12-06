@@ -283,6 +283,33 @@ export function reconcileLayoutWithSessions(
   };
 }
 
+/**
+ * Ensures a newly created terminal/agent session appears in exactly one tab and becomes active.
+ * Prevents duplicate tabs when `session_created` event arrives before the RPC promise resolves.
+ */
+export function attachCreatedSessionTab(
+  reconciled: WorktreeLayout,
+  session: Pick<TerminalSessionInfo, 'id' | 'title'>,
+  fallbackTitle = 'Shell'
+): WorktreeLayout {
+  const existingTab = reconciled.tabs.find((t) =>
+    collectSessionIds(t.root).includes(session.id)
+  );
+  if (existingTab) {
+    return {
+      ...reconciled,
+      activeTabId: existingTab.id,
+      zoomedPaneId: null
+    };
+  }
+  const newTab = createSinglePaneTab(session.id, session.title || fallbackTitle);
+  return {
+    tabs: [...reconciled.tabs, newTab],
+    activeTabId: newTab.id,
+    zoomedPaneId: null
+  };
+}
+
 function buildRowSplit(sessionIds: string[]): SplitNode {
   if (sessionIds.length === 1) {
     return {

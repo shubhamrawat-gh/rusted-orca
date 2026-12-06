@@ -165,11 +165,41 @@ pub struct FileDocument {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuickOpenQueryTarget {
+    pub path_query: String,
+    pub line: Option<u64>,
+    pub column: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuickOpenFileMatch {
+    pub name: String,
+    pub path: String,
+    pub abs_path: String,
+    pub score: i32,
+    pub indices: Vec<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuickOpenSearchResult {
+    pub target: QuickOpenQueryTarget,
+    pub is_absolute_path: bool,
+    pub total_matches: usize,
+    pub matches: Vec<QuickOpenFileMatch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProjectInfo {
     pub id: String,
     pub name: String,
     pub path: String,
     pub last_opened_ms: i64,
+    #[serde(default = "default_project_kind")]
+    pub kind: String,
+}
+
+fn default_project_kind() -> String {
+    "git".into()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -283,6 +313,154 @@ fn sanitize_ipc_component(input: &str) -> String {
         .collect()
 }
 
+/// Returns `true` when `candidate` is a real non-empty executable (skipping WindowsApps 0-byte aliases).
+pub fn is_real_executable(candidate: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    {
+        let lower = candidate.to_string_lossy().to_ascii_lowercase();
+        if lower.contains("\\microsoft\\windowsapps\\") || lower.contains("/microsoft/windowsapps/")
+        {
+            return false;
+        }
+    }
+
+    let Ok(meta) = std::fs::metadata(candidate) else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() == 0 {
+        return false;
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o111 == 0 {
+            return false;
+        }
+    }
+
+    true
+}
+
+#[cfg(windows)]
+fn windows_extra_cli_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(profile) = std::env::var_os("USERPROFILE").map(std::path::PathBuf::from) {
+        dirs.push(profile.join(".local").join("bin"));
+        dirs.push(profile.join(".bun").join("bin"));
+        dirs.push(profile.join(".cargo").join("bin"));
+        dirs.push(profile.join("scoop").join("shims"));
+    }
+    if let Some(appdata) = std::env::var_os("APPDATA").map(std::path::PathBuf::from) {
+        dirs.push(appdata.join("npm"));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from) {
+        dirs.push(local.join("pnpm"));
+        dirs.push(local.join("cursor-agent"));
+        dirs.push(
+            local
+                .join("Programs")
+                .join("OpenAI")
+                .join("Codex")
+                .join("bin"),
+        );
+        dirs.push(
+            local
+                .join("Programs")
+                .join("cursor")
+                .join("resources")
+                .join("app")
+                .join("bin"),
+        );
+    }
+    let nodejs_dir = std::path::PathBuf::from(r"C:\Program Files\nodejs");
+    if nodejs_dir.is_dir() {
+        dirs.push(nodejs_dir);
+    }
+    dirs
+}
+
+/// Resolves an executable command on `PATH` (plus Windows `PATHEXT` and standard user CLI folders).
+pub fn resolve_executable_path(command: &str) -> Option<std::path::PathBuf> {
+    let clean = command.trim();
+    if clean.is_empty() || clean == "auto" {
+        return None;
+    }
+
+    #[cfg(windows)]
+    {
+        let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+        let mut exts: Vec<String> = pathext
+            .split(';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_ascii_lowercase)
+            .collect();
+        if !exts.iter().any(|e| e == ".ps1") {
+            exts.push(".ps1".into());
+        }
+
+        let direct = std::path::PathBuf::from(clean);
+        if direct.components().count() > 1 {
+            if is_real_executable(&direct) {
+                return Some(direct);
+            }
+            if direct.extension().is_none() {
+                for ext in &exts {
+                    let with_ext = std::path::PathBuf::from(format!("{clean}{ext}"));
+                    if is_real_executable(&with_ext) {
+                        return Some(with_ext);
+                    }
+                }
+            }
+            return None;
+        }
+
+        let mut search_dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
+            .map(|p| std::env::split_paths(&p).collect())
+            .unwrap_or_default();
+        for extra in windows_extra_cli_dirs() {
+            if !search_dirs.iter().any(|d| d == &extra) {
+                search_dirs.push(extra);
+            }
+        }
+
+        let lower = clean.to_ascii_lowercase();
+        let has_ext = exts.iter().any(|e| lower.ends_with(e));
+        for dir in search_dirs {
+            let candidate = dir.join(clean);
+            if is_real_executable(&candidate) {
+                return Some(candidate);
+            }
+            if !has_ext {
+                for ext in &exts {
+                    let with_ext = dir.join(format!("{clean}{ext}"));
+                    if is_real_executable(&with_ext) {
+                        return Some(with_ext);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    #[cfg(not(windows))]
+    {
+        let direct = std::path::PathBuf::from(clean);
+        if direct.components().count() > 1 {
+            return is_real_executable(&direct).then_some(direct);
+        }
+        let path_var = std::env::var_os("PATH")?;
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join(clean);
+            if is_real_executable(&candidate) {
+                return Some(candidate);
+            }
+        }
+        None
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RpcRequest {
@@ -311,6 +489,10 @@ pub enum RpcRequest {
     TermRead {
         session_id: String,
         max_bytes: Option<usize>,
+        #[serde(default)]
+        head_tail: bool,
+        #[serde(default)]
+        screen: bool,
     },
     AgentLaunch {
         worktree_id: String,
@@ -415,5 +597,17 @@ mod tests {
         let decoded: RpcEnvelope = serde_json::from_str(&encoded).expect("deserialize request");
         assert_eq!(decoded.request, req);
         assert!(!default_ipc_endpoint().is_empty());
+
+        let legacy_json = r#"{"type":"term_read","session_id":"s1","max_bytes":1024}"#;
+        let legacy: RpcRequest = serde_json::from_str(legacy_json).expect("legacy term_read");
+        assert_eq!(
+            legacy,
+            RpcRequest::TermRead {
+                session_id: "s1".into(),
+                max_bytes: Some(1024),
+                head_tail: false,
+                screen: false,
+            }
+        );
     }
 }

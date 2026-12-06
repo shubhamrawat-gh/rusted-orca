@@ -1,6 +1,13 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod accounts;
+pub mod computer_use;
 pub mod files;
+pub mod onboarding;
+pub mod quick_open;
+pub mod skills;
+pub mod text_order;
+pub mod voice;
 pub mod watcher;
 
 use std::collections::HashMap;
@@ -8,28 +15,34 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use arc_swap::ArcSwap;
 use engine_agents::{
-    build_launch_invocation, builtin_presets, load_presets_from_toml, merge_presets,
-    plan_fanout_worktrees, AgentPreset, AgentStatusTracker,
+    agent_permission_args, agent_permission_env, build_launch_invocation, builtin_presets,
+    check_agent_install_prereq, detect_agent_catalog, list_wsl_distros, load_presets_from_toml,
+    merge_presets, parse_shell_args, plan_fanout_worktrees, AgentPermissionChoice,
+    AgentStatusTracker, ComputerAwakeMode,
 };
+pub use engine_agents::{AgentCatalogStatus, AgentPreset, AgentStatus};
 use engine_git::{
     commit_staged as git_commit_staged, create_worktree as git_create_worktree,
     delete_worktree as git_delete_worktree, discard_file as git_discard_file,
     discard_hunk as git_discard_hunk, get_file_diff as git_get_file_diff, get_status_summary,
     get_worktree_details as git_get_worktree_details, list_local_branches,
-    list_worktrees as git_list_worktrees, path_comparison_key, stage_file as git_stage_file,
-    stage_hunk as git_stage_hunk, unstage_file as git_unstage_file,
+    list_worktrees as git_list_worktrees, normalize_host_path, path_comparison_key,
+    stage_file as git_stage_file, stage_hunk as git_stage_hunk, unstage_file as git_unstage_file,
     unstage_hunk as git_unstage_hunk, verify_git_repo, GitWorktreeRecord,
 };
+use engine_platform::SleepInhibitor;
 use engine_protocol::{
-    AgentStatus, EngineEvent, FanOutLaunchItem, FanOutResult, FileDiff, FileDocument,
-    FileTreeEntry, GitWorktreeDetails, ProjectInfo, ResourceHudSnapshot, RpcRequest, RpcResponse,
-    SessionBufferStat, ShellOption, TerminalSessionInfo, WorktreeInfo, PROTOCOL_VERSION,
+    EngineEvent, FanOutLaunchItem, FanOutResult, FileDiff, FileDocument, FileTreeEntry,
+    GitWorktreeDetails, ProjectInfo, QuickOpenSearchResult, ResourceHudSnapshot, RpcRequest,
+    RpcResponse, SessionBufferStat, ShellOption, TerminalSessionInfo, WorktreeInfo,
+    WorktreeStatusSummary, PROTOCOL_VERSION,
 };
 use engine_pty::{AttachedStream, OutputTap, PtyEvent, PtyManager, SpawnSessionConfig};
 pub use engine_store::{
     app_config_dir, app_data_dir, load_or_create_config, save_config, AppConfig, KeybindingsConfig,
-    StateStore, ThemeMode,
+    ProviderSecretStatus, StateStore, ThemeMode,
 };
 use notify_debouncer_mini::notify::RecommendedWatcher;
 use notify_debouncer_mini::Debouncer;
@@ -77,19 +90,38 @@ pub struct Engine {
 type TrackerMap = Arc<Mutex<HashMap<String, Arc<Mutex<AgentStatusTracker>>>>>;
 
 struct EngineInner {
-    config: Arc<RwLock<AppConfig>>,
+    config: Arc<ArcSwap<AppConfig>>,
+    config_write_lock: Mutex<()>,
     config_path: Option<PathBuf>,
     agents_path: Option<PathBuf>,
     presets: RwLock<Vec<AgentPreset>>,
     store: StateStore,
     worktrees_root: PathBuf,
     pty: Arc<PtyManager>,
+    sleep_inhibitor: Arc<Mutex<SleepInhibitor>>,
     trackers: TrackerMap,
     watcher: watcher::ActiveWorktreeWatcher,
     _config_watcher: Option<Debouncer<RecommendedWatcher>>,
+    file_index_cache: Mutex<HashMap<String, Vec<FileTreeEntry>>>,
     events_tx: broadcast::Sender<EngineEvent>,
     sys: Mutex<System>,
     pid: Pid,
+}
+
+fn sync_sleep_inhibitor_state(
+    config: &ArcSwap<AppConfig>,
+    pty: &PtyManager,
+    sleep_inhibitor: &Mutex<SleepInhibitor>,
+) {
+    let mode = ComputerAwakeMode::normalize(&config.load().agents.computer_awake_mode);
+    let (enabled, active) = match mode {
+        ComputerAwakeMode::Off => (false, false),
+        ComputerAwakeMode::On => (true, true),
+        ComputerAwakeMode::Agent => (true, pty.has_working_session()),
+    };
+    let mut guard = sleep_inhibitor.lock();
+    guard.set_enabled(enabled);
+    guard.set_active(active);
 }
 
 fn now_epoch_ms() -> i64 {
@@ -161,12 +193,16 @@ impl Engine {
         let presets = Self::load_effective_presets(&config, agents_path.as_deref())?;
 
         let (events_tx, _) = broadcast::channel(256);
+        let config_swap = Arc::new(ArcSwap::from_pointee(config));
         let pty = Arc::new(PtyManager::new()?);
+        let sleep_inhibitor = Arc::new(Mutex::new(SleepInhibitor::new(false)));
         let trackers: TrackerMap = Arc::new(Mutex::new(HashMap::new()));
         let mut pty_rx = pty.subscribe_events();
         let bridge_events = events_tx.clone();
         let bridge_trackers = Arc::clone(&trackers);
         let bridge_pty = Arc::clone(&pty);
+        let bridge_config = Arc::clone(&config_swap);
+        let bridge_sleep = Arc::clone(&sleep_inhibitor);
         if let Err(err) = std::thread::Builder::new()
             .name("keel-engine-pty-bridge".into())
             .spawn(move || loop {
@@ -192,6 +228,7 @@ impl Engine {
                                 });
                             }
                         }
+                        sync_sleep_inhibitor_state(&bridge_config, &bridge_pty, &bridge_sleep);
                         let _ = bridge_events.send(EngineEvent::SessionClosed {
                             session_id,
                             exit_code,
@@ -227,21 +264,25 @@ impl Engine {
         );
         let engine = Self {
             inner: Arc::new(EngineInner {
-                config: Arc::new(RwLock::new(config)),
+                config: config_swap,
+                config_write_lock: Mutex::new(()),
                 config_path,
                 agents_path,
                 presets: RwLock::new(presets),
                 store,
                 worktrees_root,
                 pty,
+                sleep_inhibitor,
                 trackers,
                 watcher: watcher::ActiveWorktreeWatcher::new(watch_tx),
                 _config_watcher: config_watcher,
+                file_index_cache: Mutex::new(HashMap::new()),
                 events_tx,
                 sys: Mutex::new(sys),
                 pid,
             }),
         };
+        engine.sync_sleep_inhibitor();
 
         let weak_cfg = Arc::downgrade(&engine.inner);
         let _ = std::thread::Builder::new()
@@ -262,6 +303,7 @@ impl Engine {
             Arc::new(move |wt_id: &str| {
                 if let Some(inner) = weak_inner.upgrade() {
                     let eng = Engine { inner };
+                    eng.inner.file_index_cache.lock().remove(wt_id);
                     if eng.refresh_worktree_status(wt_id).is_ok() {
                         let _ = eng.inner.events_tx.send(EngineEvent::GitChanged {
                             worktree_id: wt_id.to_string(),
@@ -279,7 +321,19 @@ impl Engine {
     }
 
     pub fn config(&self) -> AppConfig {
-        self.inner.config.read().clone()
+        (**self.inner.config.load()).clone()
+    }
+
+    pub fn is_sleep_inhibited(&self) -> bool {
+        self.inner.sleep_inhibitor.lock().is_engaged()
+    }
+
+    fn sync_sleep_inhibitor(&self) {
+        sync_sleep_inhibitor_state(
+            &self.inner.config,
+            &self.inner.pty,
+            &self.inner.sleep_inhibitor,
+        );
     }
 
     pub fn config_path(&self) -> Option<String> {
@@ -296,11 +350,15 @@ impl Engine {
             next.font_family = AppConfig::default().font_family;
         }
         let next_presets = Self::load_effective_presets(&next, self.inner.agents_path.as_deref())?;
-        if let Some(path) = &self.inner.config_path {
-            save_config(path, &next)?;
+        {
+            let _write_guard = self.inner.config_write_lock.lock();
+            if let Some(path) = &self.inner.config_path {
+                save_config(path, &next)?;
+            }
+            self.inner.config.store(Arc::new(next.clone()));
+            *self.inner.presets.write() = next_presets;
         }
-        *self.inner.config.write() = next.clone();
-        *self.inner.presets.write() = next_presets;
+        self.sync_sleep_inhibitor();
         let _ = self.inner.events_tx.send(EngineEvent::ConfigReloaded);
         Ok(next)
     }
@@ -313,15 +371,17 @@ impl Engine {
         let next_presets =
             Self::load_effective_presets(&loaded, self.inner.agents_path.as_deref())?;
         let changed = {
-            let mut guard = self.inner.config.write();
-            if *guard == loaded {
+            let _write_guard = self.inner.config_write_lock.lock();
+            let current = self.inner.config.load();
+            if **current == loaded {
                 false
             } else {
-                *guard = loaded.clone();
+                self.inner.config.store(Arc::new(loaded.clone()));
                 true
             }
         };
         *self.inner.presets.write() = next_presets;
+        self.sync_sleep_inhibitor();
         if changed {
             let _ = self.inner.events_tx.send(EngineEvent::ConfigReloaded);
         }
@@ -333,18 +393,31 @@ impl Engine {
     }
 
     pub fn list_shells(&self) -> Vec<ShellOption> {
-        let default_shell = self.inner.config.read().default_shell.clone();
+        let default_shell = self.inner.config.load().default_shell.clone();
         engine_pty::detect_shells(default_shell.as_deref())
     }
 
     pub fn add_project(&self, path: PathBuf) -> Result<ProjectInfo, EngineError> {
-        let (root, name) = verify_git_repo(&path)?;
+        let (root, name, kind) = match verify_git_repo(&path) {
+            Ok((root, name)) => (root, name, "git"),
+            Err(engine_git::GitError::NotARepo(_)) if path.is_dir() => {
+                let root = normalize_host_path(&path);
+                let name = root
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("folder")
+                    .to_string();
+                (root, name, "folder")
+            }
+            Err(err) => return Err(err.into()),
+        };
         let root_str = root.to_string_lossy().into_owned();
         let project = self
             .inner
             .store
-            .upsert_project(&name, &root_str, now_epoch_ms())?;
-        // Pre-populate worktree metadata for existing git worktrees immediately.
+            .upsert_project(&name, &root_str, kind, now_epoch_ms())?;
+        // Pre-populate worktree metadata for existing git worktrees or folder workspace immediately.
         let _ = self.list_worktrees(Some(&project.id));
         Ok(project)
     }
@@ -373,6 +446,7 @@ impl Engine {
         if !self.inner.store.remove_project(project_id)? {
             return Err(EngineError::NotFound(format!("project {project_id}")));
         }
+        self.sync_sleep_inhibitor();
         Ok(())
     }
 
@@ -382,6 +456,9 @@ impl Engine {
             .store
             .get_project(project_id)?
             .ok_or_else(|| EngineError::NotFound(format!("project {project_id}")))?;
+        if project.kind == "folder" {
+            return Ok(Vec::new());
+        }
         Ok(list_local_branches(Path::new(&project.path))?)
     }
 
@@ -399,12 +476,34 @@ impl Engine {
 
         let mut all = Vec::new();
         for proj in projects {
-            let records = git_list_worktrees(Path::new(&proj.path))?;
+            if proj.kind == "folder" {
+                if let Ok(folder_wt) = self.materialize_folder_worktree(&proj) {
+                    all.push(folder_wt);
+                }
+                continue;
+            }
+            let records = match git_list_worktrees(Path::new(&proj.path)) {
+                Ok(records) => records,
+                Err(engine_git::GitError::NotARepo(_)) if Path::new(&proj.path).is_dir() => {
+                    if let Ok(folder_wt) = self.materialize_folder_worktree(&proj) {
+                        all.push(folder_wt);
+                    }
+                    continue;
+                }
+                Err(err) => return Err(err.into()),
+            };
+            let mut proj_worktrees = Vec::new();
             for rec in records {
                 if let Ok(info) = self.materialize_worktree(&proj.id, rec) {
-                    all.push(info);
+                    proj_worktrees.push(info);
                 }
             }
+            proj_worktrees.sort_by(|a, b| {
+                b.is_main
+                    .cmp(&a.is_main)
+                    .then_with(|| text_order::sidebar_cmp(&a.label, &b.label))
+            });
+            all.extend(proj_worktrees);
         }
         Ok(all)
     }
@@ -421,6 +520,12 @@ impl Engine {
             .store
             .get_project(project_id)?
             .ok_or_else(|| EngineError::NotFound(format!("project {project_id}")))?;
+        if project.kind == "folder" {
+            return Err(EngineError::InvalidPath(
+                "Folder projects do not support Git worktrees. Initialize a Git repository first."
+                    .into(),
+            ));
+        }
         let _ = self.inner.store.touch_project(project_id, now_epoch_ms());
 
         let short_id = &project.id[..project.id.len().min(8)];
@@ -507,6 +612,13 @@ impl Engine {
             .store
             .get_project(&meta.project_id)?
             .ok_or_else(|| EngineError::NotFound(format!("project {}", meta.project_id)))?;
+        if project.kind == "folder" {
+            let info = self.materialize_folder_worktree(&project)?;
+            let _ = self.inner.events_tx.send(EngineEvent::WorktreeUpdated {
+                worktree: info.clone(),
+            });
+            return Ok(info);
+        }
         let wt_path = Path::new(&meta.path);
         let key = path_comparison_key(wt_path);
         let all = git_list_worktrees(Path::new(&project.path))?;
@@ -542,6 +654,11 @@ impl Engine {
             .store
             .get_project(&meta.project_id)?
             .ok_or_else(|| EngineError::NotFound(format!("project {}", meta.project_id)))?;
+        if project.kind == "folder" {
+            return Err(EngineError::Git(
+                engine_git::GitError::CannotDeleteMainWorktree,
+            ));
+        }
 
         // Validate dirty / main checks before tearing down active user shells!
         let wt_path = Path::new(&meta.path);
@@ -578,6 +695,7 @@ impl Engine {
         }
 
         git_delete_worktree(repo_root, wt_path, force)?;
+        self.inner.file_index_cache.lock().remove(worktree_id);
         let _ = self.inner.store.delete_worktree_meta(worktree_id)?;
         Ok(())
     }
@@ -623,9 +741,38 @@ impl Engine {
         Ok(details)
     }
 
+    fn is_folder_worktree(&self, worktree_id: &str) -> Result<bool, EngineError> {
+        let Some(meta) = self.inner.store.get_worktree_meta(worktree_id)? else {
+            return Ok(false);
+        };
+        let Some(proj) = self.inner.store.get_project(&meta.project_id)? else {
+            return Ok(false);
+        };
+        Ok(proj.kind == "folder")
+    }
+
     pub fn git_details(&self, worktree_id: &str) -> Result<GitWorktreeDetails, EngineError> {
         let wt_path = self.worktree_path_by_id(worktree_id)?;
-        Ok(git_get_worktree_details(&wt_path)?)
+        if self.is_folder_worktree(worktree_id)? {
+            return Ok(GitWorktreeDetails {
+                branch: "folder".into(),
+                upstream: None,
+                ahead: 0,
+                behind: 0,
+                changes: Vec::new(),
+            });
+        }
+        match git_get_worktree_details(&wt_path) {
+            Ok(details) => Ok(details),
+            Err(engine_git::GitError::NotARepo(_)) => Ok(GitWorktreeDetails {
+                branch: "folder".into(),
+                upstream: None,
+                ahead: 0,
+                behind: 0,
+                changes: Vec::new(),
+            }),
+            Err(err) => Err(err.into()),
+        }
     }
 
     pub fn git_file_diff(
@@ -726,7 +873,55 @@ impl Engine {
         limit: usize,
     ) -> Result<Vec<FileTreeEntry>, EngineError> {
         let wt_path = self.worktree_path_by_id(worktree_id)?;
-        files::list_worktree_files_flat(&wt_path, limit)
+        let entries = files::list_worktree_files_flat(&wt_path, limit)?;
+        if limit >= 2500 {
+            self.inner
+                .file_index_cache
+                .lock()
+                .insert(worktree_id.to_string(), entries.clone());
+        }
+        Ok(entries)
+    }
+
+    /// Parses `<path>:<line>:<col>` in Rust and ranks cached worktree files via fuzzy search.
+    pub fn search_worktree_files(
+        &self,
+        worktree_id: &str,
+        query: &str,
+        limit: usize,
+    ) -> Result<QuickOpenSearchResult, EngineError> {
+        let target = quick_open::parse_quick_open_query_target(query);
+        let is_absolute_path = quick_open::is_quick_open_absolute_path(&target.path_query);
+        if is_absolute_path {
+            return Ok(QuickOpenSearchResult {
+                target,
+                is_absolute_path: true,
+                total_matches: 0,
+                matches: Vec::new(),
+            });
+        }
+        let cached = self.inner.file_index_cache.lock().get(worktree_id).cloned();
+        let entries = match cached {
+            Some(list) => list,
+            None => {
+                let wt_path = self.worktree_path_by_id(worktree_id)?;
+                let fresh = files::list_worktree_files_flat(&wt_path, 20_000)?;
+                self.inner
+                    .file_index_cache
+                    .lock()
+                    .insert(worktree_id.to_string(), fresh.clone());
+                fresh
+            }
+        };
+        let cap = limit.clamp(1, 200);
+        let (total_matches, matches) =
+            quick_open::rank_file_entries(&target.path_query, &entries, cap);
+        Ok(QuickOpenSearchResult {
+            target,
+            is_absolute_path: false,
+            total_matches,
+            matches,
+        })
     }
 
     pub fn read_file(
@@ -746,8 +941,36 @@ impl Engine {
     ) -> Result<FileDocument, EngineError> {
         let wt_path = self.worktree_path_by_id(worktree_id)?;
         let doc = files::write_worktree_file(&wt_path, rel_path, content)?;
+        self.inner.file_index_cache.lock().remove(worktree_id);
         let _ = self.emit_git_refresh(worktree_id, &wt_path);
         Ok(doc)
+    }
+
+    fn materialize_folder_worktree(
+        &self,
+        project: &ProjectInfo,
+    ) -> Result<WorktreeInfo, EngineError> {
+        let meta = self.inner.store.ensure_worktree_meta(
+            &project.id,
+            &project.name,
+            &project.path,
+            now_epoch_ms(),
+        )?;
+        Ok(WorktreeInfo {
+            id: meta.id,
+            project_id: project.id.clone(),
+            label: meta.label,
+            path: project.path.clone(),
+            branch: "folder".into(),
+            is_main: true,
+            status: WorktreeStatusSummary {
+                branch: "folder".into(),
+                ahead: 0,
+                behind: 0,
+                dirty: false,
+                changed_files: 0,
+            },
+        })
     }
 
     fn materialize_worktree(
@@ -779,13 +1002,15 @@ impl Engine {
 
     pub fn set_notifications_muted(&self, muted: bool) -> Result<AppConfig, EngineError> {
         let updated = {
-            let mut cfg = self.inner.config.write();
+            let _write_guard = self.inner.config_write_lock.lock();
+            let mut cfg = (**self.inner.config.load()).clone();
             cfg.notifications_muted = muted;
-            cfg.clone()
+            if let Some(path) = &self.inner.config_path {
+                save_config(path, &cfg)?;
+            }
+            self.inner.config.store(Arc::new(cfg.clone()));
+            cfg
         };
-        if let Some(path) = &self.inner.config_path {
-            save_config(path, &updated)?;
-        }
         let _ = self.inner.events_tx.send(EngineEvent::ConfigReloaded);
         Ok(updated)
     }
@@ -799,7 +1024,7 @@ impl Engine {
         rows: u16,
         title: Option<String>,
     ) -> Result<TerminalSessionInfo, EngineError> {
-        let cfg = self.inner.config.read().clone();
+        let cfg = self.inner.config.load();
         let resolved_shell =
             engine_pty::resolve_shell(shell_id.as_deref(), cfg.default_shell.as_deref());
         let (wt_id, working_dir) = self.resolve_working_dir(worktree_id.as_deref(), cwd)?;
@@ -834,16 +1059,64 @@ impl Engine {
             .cloned()
             .ok_or_else(|| engine_agents::AgentError::PresetNotFound(preset_id.to_string()))?;
 
-        let cfg = self.inner.config.read().clone();
+        let cfg = self.inner.config.load();
         let (wt_id, working_dir) = self.resolve_working_dir(Some(worktree_id), None)?;
-        let invocation = build_launch_invocation(&preset, prompt.as_deref());
+        let mut effective_preset = preset.clone();
+        if let Some(cmd_override) = cfg
+            .agents
+            .cmd_overrides
+            .get(preset_id)
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            effective_preset.command = cmd_override.to_string();
+        }
+        let perm_str = cfg
+            .agents
+            .permission_overrides
+            .get(preset_id)
+            .map(String::as_str)
+            .unwrap_or(cfg.agents.permission_default.as_str());
+        let perm_choice = AgentPermissionChoice::parse(perm_str);
+        let mut prefix_args: Vec<String> = agent_permission_args(preset_id, perm_choice)
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        if let Some(extra_raw) = cfg.agents.default_args.get(preset_id) {
+            prefix_args.extend(parse_shell_args(extra_raw));
+        }
+        if !prefix_args.is_empty() {
+            prefix_args.extend(effective_preset.args);
+            effective_preset.args = prefix_args;
+        }
+        for (k, v) in agent_permission_env(preset_id, perm_choice) {
+            effective_preset.env.insert(k, v);
+        }
+        if let Some(extra_env) = cfg.agents.default_env.get(preset_id) {
+            for (k, v) in extra_env {
+                effective_preset.env.insert(k.clone(), v.clone());
+            }
+        }
+        for (k, v) in accounts::active_account_env_for_preset(preset_id, &cfg.accounts) {
+            effective_preset.env.insert(k, v);
+        }
 
-        let (program, args) = if preset.command == "auto" {
+        let invocation = build_launch_invocation(&effective_preset, prompt.as_deref());
+
+        let (program, args) = if effective_preset.command == "auto" {
             let shell = engine_pty::resolve_shell(None, cfg.default_shell.as_deref());
             let mut merged_args = shell.args;
             merged_args.extend(invocation.args);
             (shell.program, merged_args)
         } else {
+            if engine_pty::resolve_program_path(&invocation.program).is_none() {
+                return Err(EngineError::Agent(
+                    engine_agents::AgentError::InvalidPreset(format!(
+                        "Agent CLI '{}' ({}) is not installed or not found on PATH. Install it or set a custom command path in Settings -> Agents.",
+                        invocation.program, effective_preset.name
+                    )),
+                ));
+            }
             (invocation.program, invocation.args)
         };
 
@@ -855,8 +1128,8 @@ impl Engine {
             invocation.env,
             cols,
             rows,
-            Some(preset.name.clone()),
-            Some(&preset),
+            Some(effective_preset.name.clone()),
+            Some(&effective_preset),
         )?;
 
         if let Some(stdin_line) = invocation.stdin_prompt {
@@ -864,6 +1137,30 @@ impl Engine {
         }
 
         Ok(info)
+    }
+
+    /// Runs the official per-OS CLI installer for `preset_id` inside a live terminal session.
+    pub fn install_agent_cli(
+        &self,
+        worktree_id: Option<&str>,
+        preset_id: &str,
+        cols: u16,
+        rows: u16,
+    ) -> Result<TerminalSessionInfo, EngineError> {
+        let spec = check_agent_install_prereq(preset_id)
+            .map_err(|msg| EngineError::Agent(engine_agents::AgentError::InvalidPreset(msg)))?;
+        let (wt_id, working_dir) = self.resolve_working_dir(worktree_id, None)?;
+        self.spawn_tracked_session(
+            wt_id,
+            working_dir,
+            spec.program,
+            spec.args,
+            Vec::new(),
+            cols,
+            rows,
+            Some(format!("Install {}", spec.display_name)),
+            None,
+        )
     }
 
     pub fn fan_out_agents(
@@ -896,6 +1193,17 @@ impl Engine {
                     ));
                 }
             }
+        }
+
+        let project = self
+            .inner
+            .store
+            .get_project(project_id)?
+            .ok_or_else(|| EngineError::NotFound(format!("project {project_id}")))?;
+        if project.kind == "folder" {
+            return Err(EngineError::InvalidPath(
+                "Fan-Out requires a Git repository to isolate agents across worktrees.".into(),
+            ));
         }
 
         let existing_branches = self.list_project_branches(project_id)?;
@@ -986,7 +1294,7 @@ impl Engine {
         title: Option<String>,
         preset: Option<&AgentPreset>,
     ) -> Result<TerminalSessionInfo, EngineError> {
-        let scrollback_cap_bytes = self.inner.config.read().scrollback_cap_bytes;
+        let scrollback_cap_bytes = self.inner.config.load().scrollback_cap_bytes;
         let session_id = Uuid::new_v4().to_string();
         let initial_title = title.clone().unwrap_or_else(|| program.clone());
         let tracker = Arc::new(Mutex::new(AgentStatusTracker::from_preset(
@@ -1041,6 +1349,7 @@ impl Engine {
     ) -> OutputTap {
         let pty_weak = Arc::downgrade(&self.inner.pty);
         let cfg_weak = Arc::downgrade(&self.inner.config);
+        let sleep_weak = Arc::downgrade(&self.inner.sleep_inhibitor);
         let events_tx = self.inner.events_tx.clone();
 
         Arc::new(move |chunk: &[u8]| {
@@ -1064,6 +1373,9 @@ impl Engine {
 
             if let Some(pty) = pty_weak.upgrade() {
                 pty.set_agent_status(&session_id, t.current);
+                if let (Some(cfg), Some(sleep)) = (cfg_weak.upgrade(), sleep_weak.upgrade()) {
+                    sync_sleep_inhibitor_state(&cfg, &pty, &sleep);
+                }
             }
 
             let _ = events_tx.send(EngineEvent::AgentStatusChanged {
@@ -1077,7 +1389,7 @@ impl Engine {
 
             let muted = cfg_weak
                 .upgrade()
-                .map(|c| c.read().notifications_muted)
+                .map(|c| c.load().notifications_muted)
                 .unwrap_or(false);
             if !muted && t.should_notify() {
                 let body = t
@@ -1113,7 +1425,7 @@ impl Engine {
     }
 
     pub fn attach_terminal(&self, session_id: &str) -> Result<AttachedStream, EngineError> {
-        let cap = self.inner.config.read().scrollback_cap_bytes;
+        let cap = self.inner.config.load().scrollback_cap_bytes;
         Ok(self.inner.pty.attach(session_id, cap)?)
     }
 
@@ -1128,6 +1440,7 @@ impl Engine {
     pub fn close_terminal(&self, session_id: &str) -> Result<(), EngineError> {
         self.inner.trackers.lock().remove(session_id);
         self.inner.pty.close_session(session_id)?;
+        self.sync_sleep_inhibitor();
         let _ = self.inner.events_tx.send(EngineEvent::SessionClosed {
             session_id: session_id.to_string(),
             exit_code: None,
@@ -1284,12 +1597,31 @@ impl Engine {
             RpcRequest::TermRead {
                 session_id,
                 max_bytes,
+                head_tail,
+                screen,
             } => {
                 let limit = max_bytes.unwrap_or(64 * 1024);
-                match self.inner.pty.read_tail(&session_id, limit) {
-                    Ok((bytes, truncated)) => RpcResponse::TermOutput {
+                let result = if screen {
+                    self.inner.pty.read_screen(&session_id)
+                } else if head_tail {
+                    self.inner
+                        .pty
+                        .read_head_tail(&session_id, limit)
+                        .map(|(bytes, truncated)| {
+                            (String::from_utf8_lossy(&bytes).into_owned(), truncated)
+                        })
+                } else {
+                    self.inner
+                        .pty
+                        .read_tail(&session_id, limit)
+                        .map(|(bytes, truncated)| {
+                            (String::from_utf8_lossy(&bytes).into_owned(), truncated)
+                        })
+                };
+                match result {
+                    Ok((text, truncated)) => RpcResponse::TermOutput {
                         session_id,
-                        text: String::from_utf8_lossy(&bytes).into_owned(),
+                        text,
                         truncated,
                     },
                     Err(err) => RpcResponse::Error {
@@ -1310,6 +1642,249 @@ impl Engine {
                 },
             },
         }
+    }
+
+    pub fn onboarding_status(&self) -> onboarding::OnboardingProgressSnapshot {
+        let cfg = self.inner.config.load();
+        let projects = self.list_projects().unwrap_or_default();
+        let worktrees = self.list_worktrees(None).unwrap_or_default();
+        let non_main_wts = worktrees.iter().filter(|w| !w.is_main).count();
+        onboarding::compute_onboarding_progress(&cfg, projects.len(), non_main_wts)
+    }
+
+    pub fn mark_onboarding_step(
+        &self,
+        step_id: &str,
+        done: bool,
+    ) -> Result<onboarding::OnboardingProgressSnapshot, EngineError> {
+        let mut next = self.config();
+        next.onboarding.completed_steps.retain(|s| s != step_id);
+        if done {
+            next.onboarding.completed_steps.push(step_id.to_string());
+        }
+        self.update_config(next)?;
+        Ok(self.onboarding_status())
+    }
+
+    pub fn detect_agent_catalog_with_wsl(&self) -> (Vec<AgentCatalogStatus>, bool, Vec<String>) {
+        let cfg = self.inner.config.load();
+        let presets = self.presets();
+        let catalog = detect_agent_catalog(&presets, &cfg.agents.cmd_overrides);
+        let (wsl_supported, distros) = list_wsl_distros();
+        (catalog, wsl_supported, distros)
+    }
+
+    pub fn provider_accounts_snapshot(&self) -> accounts::ProviderAccountsSnapshot {
+        let cfg = self.inner.config.load();
+        let secrets = self
+            .inner
+            .store
+            .list_provider_secret_statuses()
+            .unwrap_or_default();
+        accounts::build_provider_accounts_snapshot(&cfg.accounts, secrets)
+    }
+
+    pub fn add_managed_account(
+        &self,
+        provider: &str,
+        label: Option<String>,
+    ) -> Result<accounts::ProviderAccountsSnapshot, EngineError> {
+        let created = accounts::create_managed_account_slot(provider, label.as_deref())
+            .map_err(|e| EngineError::InvalidPath(e.to_string()))?;
+        let mut next = self.config();
+        let entry = next
+            .accounts
+            .provider_order
+            .entry(provider.to_string())
+            .or_default();
+        if !entry.contains(&created.id) {
+            entry.push(created.id.clone());
+        }
+        if !next.accounts.active_managed_ids.contains_key(provider) {
+            next.accounts
+                .active_managed_ids
+                .insert(provider.to_string(), created.id);
+        }
+        self.update_config(next)?;
+        Ok(self.provider_accounts_snapshot())
+    }
+
+    pub fn select_managed_account(
+        &self,
+        provider: &str,
+        account_id: Option<String>,
+    ) -> Result<accounts::ProviderAccountsSnapshot, EngineError> {
+        let mut next = self.config();
+        match account_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            Some(id) => {
+                next.accounts
+                    .active_managed_ids
+                    .insert(provider.to_string(), id);
+            }
+            None => {
+                next.accounts.active_managed_ids.remove(provider);
+            }
+        }
+        self.update_config(next)?;
+        Ok(self.provider_accounts_snapshot())
+    }
+
+    pub fn rename_managed_account(
+        &self,
+        provider: &str,
+        account_id: &str,
+        display_name: Option<String>,
+    ) -> Result<accounts::ProviderAccountsSnapshot, EngineError> {
+        let trimmed = display_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        if let Some(ref name) = trimmed {
+            if name.encode_utf16().count() > 120 {
+                return Err(EngineError::InvalidPath(
+                    "Account names can be at most 120 characters.".into(),
+                ));
+            }
+        }
+        let mut next = self.config();
+        let prov_map = next
+            .accounts
+            .managed_display_names
+            .entry(provider.to_string())
+            .or_default();
+        if let Some(name) = trimmed {
+            prov_map.insert(account_id.to_string(), name);
+        } else {
+            prov_map.remove(account_id);
+        }
+        self.update_config(next)?;
+        Ok(self.provider_accounts_snapshot())
+    }
+
+    pub fn remove_managed_account(
+        &self,
+        provider: &str,
+        account_id: &str,
+    ) -> Result<accounts::ProviderAccountsSnapshot, EngineError> {
+        let _ = accounts::delete_managed_account_slot(provider, account_id);
+        let mut next = self.config();
+        if next
+            .accounts
+            .active_managed_ids
+            .get(provider)
+            .is_some_and(|id| id == account_id)
+        {
+            next.accounts.active_managed_ids.remove(provider);
+        }
+        if let Some(order) = next.accounts.provider_order.get_mut(provider) {
+            order.retain(|id| id != account_id);
+        }
+        if let Some(names) = next.accounts.managed_display_names.get_mut(provider) {
+            names.remove(account_id);
+        }
+        self.update_config(next)?;
+        Ok(self.provider_accounts_snapshot())
+    }
+
+    pub fn reorder_managed_accounts(
+        &self,
+        provider: &str,
+        ordered_ids: Vec<String>,
+    ) -> Result<accounts::ProviderAccountsSnapshot, EngineError> {
+        let mut next = self.config();
+        next.accounts
+            .provider_order
+            .insert(provider.to_string(), ordered_ids);
+        self.update_config(next)?;
+        Ok(self.provider_accounts_snapshot())
+    }
+
+    pub fn save_provider_secret(
+        &self,
+        key: &str,
+        plaintext: &str,
+    ) -> Result<ProviderSecretStatus, EngineError> {
+        if plaintext.trim().is_empty() {
+            return Err(EngineError::InvalidPath(
+                "secret value cannot be empty".into(),
+            ));
+        }
+        Ok(self
+            .inner
+            .store
+            .set_provider_secret(key, plaintext.trim(), now_epoch_ms())?)
+    }
+
+    pub fn delete_provider_secret(&self, key: &str) -> Result<bool, EngineError> {
+        Ok(self.inner.store.delete_provider_secret(key)?)
+    }
+
+    pub fn list_skill_statuses(&self) -> Vec<skills::AgentSkillStatus> {
+        vec![
+            skills::inspect_skill_status("orchestration"),
+            skills::inspect_skill_status("computer-use"),
+        ]
+    }
+
+    pub fn install_skill(&self, skill_id: &str) -> Result<skills::AgentSkillStatus, EngineError> {
+        skills::install_skill(skill_id).map_err(|e| EngineError::InvalidPath(e.to_string()))
+    }
+
+    pub fn computer_use_status(&self, live_probe: bool) -> computer_use::ComputerUseStatus {
+        computer_use::probe_computer_use_status(live_probe)
+    }
+
+    pub fn voice_model_catalog(&self) -> Vec<voice::SpeechModelInfo> {
+        voice::speech_model_catalog()
+    }
+
+    pub fn download_voice_model(
+        &self,
+        model_id: &str,
+    ) -> Result<voice::SpeechModelInfo, EngineError> {
+        voice::download_speech_model_sync(model_id).map_err(EngineError::InvalidPath)
+    }
+
+    pub fn delete_voice_model(&self, model_id: &str) -> Result<bool, EngineError> {
+        voice::delete_speech_model_file(model_id).map_err(EngineError::InvalidPath)
+    }
+
+    pub fn process_dictation_test(
+        &self,
+        samples: Vec<f32>,
+        sample_rate: u32,
+        sample_text: Option<String>,
+    ) -> Result<voice::DictationProcessResult, EngineError> {
+        let cfg = self.inner.config.load();
+        let openai_key = self
+            .inner
+            .store
+            .get_provider_secret("openai_transcription")
+            .ok()
+            .flatten();
+        let compat_key = self
+            .inner
+            .store
+            .get_provider_secret("openai_compatible_transcription")
+            .ok()
+            .flatten();
+        voice::process_dictation_test(
+            &samples,
+            sample_rate,
+            sample_text.as_deref(),
+            &cfg.voice,
+            openai_key.as_deref(),
+            compat_key.as_deref(),
+        )
+        .map_err(EngineError::InvalidPath)
+    }
+
+    pub fn validate_openai_compatible_url(&self, base_url: &str) -> Result<String, EngineError> {
+        voice::open_ai_compatible_transcription_url(base_url).map_err(EngineError::InvalidPath)
     }
 }
 
@@ -1646,5 +2221,132 @@ mod tests {
             matches!(resp, RpcResponse::AgentLaunched { .. }),
             "got {resp:?}"
         );
+    }
+
+    #[test]
+    fn searches_worktree_files_with_line_column_targets_and_cache_invalidation() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let repo = tmp.path().join("repo");
+        std::fs::create_dir_all(repo.join("src")).expect("mkdir src");
+        std::fs::write(repo.join("src/App.tsx"), "export const App = () => null;\n")
+            .expect("write App");
+        std::fs::write(repo.join("README.md"), "# Keel\n").expect("write README");
+
+        assert!(std::process::Command::new("git")
+            .args(["init", "-b", "main"])
+            .current_dir(&repo)
+            .output()
+            .expect("git init")
+            .status
+            .success());
+        assert!(std::process::Command::new("git")
+            .args(["config", "user.email", "test@keel.dev"])
+            .current_dir(&repo)
+            .output()
+            .expect("git email")
+            .status
+            .success());
+        assert!(std::process::Command::new("git")
+            .args(["config", "user.name", "Keel Tester"])
+            .current_dir(&repo)
+            .output()
+            .expect("git name")
+            .status
+            .success());
+        assert!(std::process::Command::new("git")
+            .args(["add", "."])
+            .current_dir(&repo)
+            .output()
+            .expect("git add")
+            .status
+            .success());
+        assert!(std::process::Command::new("git")
+            .args(["commit", "-m", "init"])
+            .current_dir(&repo)
+            .output()
+            .expect("git commit")
+            .status
+            .success());
+
+        let engine =
+            Engine::with_paths(AppConfig::default(), None, tmp.path().join("wts")).expect("engine");
+        let proj = engine.add_project(repo.clone()).expect("add project");
+        let main_wt = engine
+            .list_worktrees(Some(&proj.id))
+            .expect("list worktrees")
+            .into_iter()
+            .find(|w| w.is_main)
+            .expect("main wt");
+
+        let res = engine
+            .search_worktree_files(&main_wt.id, "sApp:42:9", 20)
+            .expect("search worktree files");
+        assert_eq!(res.target.path_query, "sApp");
+        assert_eq!(res.target.line, Some(42));
+        assert_eq!(res.target.column, Some(9));
+        assert!(!res.is_absolute_path);
+        assert_eq!(res.matches[0].path, "src/App.tsx");
+
+        // Writing a new file invalidates the index cache cleanly.
+        engine
+            .write_file(&main_wt.id, "src/NewFile.ts", "export const x = 1;\n")
+            .expect("write file");
+        let updated = engine
+            .search_worktree_files(&main_wt.id, "NewFile", 20)
+            .expect("search after write");
+        assert_eq!(updated.matches[0].path, "src/NewFile.ts");
+    }
+
+    #[tokio::test]
+    async fn opens_plain_non_git_folder_as_folder_project() {
+        let tmp = tempdir().expect("tempdir");
+        let folder = tmp.path().join("motion graphic");
+        std::fs::create_dir_all(&folder).expect("create folder");
+        std::fs::write(folder.join("scene.txt"), "hello").expect("write file");
+
+        let engine = test_engine(tmp.path());
+        let proj = engine
+            .add_project(folder.clone())
+            .expect("add plain folder");
+        assert_eq!(proj.kind, "folder");
+        assert_eq!(proj.name, "motion graphic");
+
+        let worktrees = engine
+            .list_worktrees(Some(&proj.id))
+            .expect("list folder workspace");
+        assert_eq!(worktrees.len(), 1);
+        assert_eq!(worktrees[0].branch, "folder");
+        assert!(worktrees[0].is_main);
+
+        let details = engine
+            .git_details(&worktrees[0].id)
+            .expect("folder git_details empty");
+        assert!(details.changes.is_empty());
+
+        let entries = engine
+            .list_dir(&worktrees[0].id, "")
+            .expect("list folder files");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].name, "scene.txt");
+    }
+
+    #[tokio::test]
+    async fn wires_computer_awake_mode_to_sleep_inhibitor() {
+        let tmp = tempdir().expect("tempdir");
+        let engine = test_engine(tmp.path());
+        assert!(!engine.is_sleep_inhibited());
+
+        let mut cfg = engine.config();
+        cfg.agents.computer_awake_mode = "on".to_string();
+        engine.update_config(cfg.clone()).expect("set mode on");
+        assert!(engine.is_sleep_inhibited());
+
+        cfg.agents.computer_awake_mode = "agent".to_string();
+        engine.update_config(cfg.clone()).expect("set mode agent");
+        assert!(!engine.is_sleep_inhibited());
+
+        cfg.agents.computer_awake_mode = "off".to_string();
+        engine.update_config(cfg).expect("set mode off");
+        assert!(!engine.is_sleep_inhibited());
     }
 }

@@ -459,6 +459,8 @@ mod tests {
                 RpcRequest::TermRead {
                     session_id: sess.id.clone(),
                     max_bytes: Some(8192),
+                    head_tail: false,
+                    screen: false,
                 },
             )
             .await

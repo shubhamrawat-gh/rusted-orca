@@ -214,7 +214,7 @@ pub fn write_worktree_file(
     read_worktree_file(worktree_root, &clean_rel)
 }
 
-/// Bounded breadth-first file index for `Ctrl/Cmd+K` quick-open, skipping heavy build/vendor folders.
+/// Bounded parallel gitignore-aware file index for `Ctrl/Cmd+K` quick-open.
 pub fn list_worktree_files_flat(
     worktree_root: &Path,
     limit: usize,
@@ -226,58 +226,87 @@ pub fn list_worktree_files_flat(
             canon_root.display()
         )));
     }
-    let cap = limit.clamp(1, 5000);
-    let mut out = Vec::new();
-    let mut queue = std::collections::VecDeque::new();
-    queue.push_back((canon_root.clone(), String::new()));
+    let cap = limit.clamp(1, 25_000);
+    let threads = std::thread::available_parallelism()
+        .map_or(2, |n| n.get())
+        .clamp(2, 6);
 
-    while let Some((dir_path, rel_prefix)) = queue.pop_front() {
-        if out.len() >= cap {
-            break;
-        }
-        let Ok(rd) = std::fs::read_dir(&dir_path) else {
-            continue;
-        };
-        let mut children: Vec<_> = rd.filter_map(Result::ok).collect();
-        children.sort_by_key(|e| e.file_name().to_string_lossy().to_ascii_lowercase());
+    let collected = parking_lot::Mutex::new(Vec::<FileTreeEntry>::new());
+    let seen_count = std::sync::atomic::AtomicUsize::new(0);
 
-        for entry in children {
-            if out.len() >= cap {
-                break;
+    let mut builder = ignore::WalkBuilder::new(&canon_root);
+    builder
+        .hidden(false)
+        .git_ignore(true)
+        .git_global(true)
+        .git_exclude(true)
+        .ignore(true)
+        .parents(true)
+        .require_git(false)
+        .follow_links(false)
+        .threads(threads)
+        .filter_entry(|entry| {
+            if entry.depth() == 0 {
+                return true;
+            }
+            let name = entry.file_name().to_string_lossy();
+            !SKIPPED_FLAT_DIRS
+                .iter()
+                .any(|skipped| name.eq_ignore_ascii_case(skipped))
+        });
+
+    let root_for_workers = canon_root.clone();
+    builder.build_parallel().run(|| {
+        let root_ref = &root_for_workers;
+        let collected_ref = &collected;
+        let count_ref = &seen_count;
+        Box::new(move |res| {
+            if count_ref.load(std::sync::atomic::Ordering::Relaxed) >= cap {
+                return ignore::WalkState::Quit;
+            }
+            let Ok(entry) = res else {
+                return ignore::WalkState::Continue;
+            };
+            if entry.depth() == 0 || entry.path_is_symlink() {
+                return ignore::WalkState::Continue;
+            }
+            if !entry.file_type().is_some_and(|ft| ft.is_file()) {
+                return ignore::WalkState::Continue;
+            }
+            let abs_path = entry.path();
+            let Ok(rel) = abs_path.strip_prefix(root_ref) else {
+                return ignore::WalkState::Continue;
+            };
+            let rel_str = rel.to_string_lossy().replace('\\', "/");
+            if rel_str.is_empty() {
+                return ignore::WalkState::Continue;
             }
             let name = entry.file_name().to_string_lossy().into_owned();
-            let Ok(meta) = entry.metadata() else {
-                continue;
-            };
-            let entry_path = entry.path();
-            let canon_entry = normalize_host_path(&entry_path);
-            if !canon_entry.starts_with(&canon_root) {
-                continue;
-            }
-            let rel_path = if rel_prefix.is_empty() {
-                name.clone()
-            } else {
-                format!("{rel_prefix}/{name}")
-            };
-            if meta.is_dir() {
-                if !SKIPPED_FLAT_DIRS
-                    .iter()
-                    .any(|d| name.eq_ignore_ascii_case(d))
-                {
-                    queue.push_back((canon_entry, rel_path));
-                }
-            } else if meta.is_file() {
-                out.push(FileTreeEntry {
-                    name,
-                    path: rel_path,
-                    abs_path: canon_entry.to_string_lossy().into_owned(),
-                    is_dir: false,
-                    size: meta.len(),
-                });
-            }
-        }
-    }
+            let size = entry.metadata().map(|m| m.len()).unwrap_or(0);
 
+            let prev = count_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            if prev >= cap {
+                return ignore::WalkState::Quit;
+            }
+
+            collected_ref.lock().push(FileTreeEntry {
+                name,
+                path: rel_str,
+                abs_path: abs_path.to_string_lossy().into_owned(),
+                is_dir: false,
+                size,
+            });
+            if prev + 1 >= cap {
+                ignore::WalkState::Quit
+            } else {
+                ignore::WalkState::Continue
+            }
+        })
+    });
+
+    let mut out = collected.into_inner();
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    out.truncate(cap);
     Ok(out)
 }
 
@@ -316,5 +345,26 @@ mod tests {
         assert!(resolve_worktree_subpath(&root, "../secret.txt", false).is_err());
         assert!(resolve_worktree_subpath(&root, "/etc/passwd", false).is_err());
         assert!(read_worktree_file(&root, "..\\secret.txt").is_err());
+    }
+
+    #[test]
+    fn flat_index_respects_gitignore_and_skips_vendor_dirs() {
+        let tmp = tempdir().expect("tempdir");
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("src")).expect("mkdir src");
+        std::fs::create_dir_all(root.join("ignored_build")).expect("mkdir ignored");
+        std::fs::create_dir_all(root.join("node_modules/pkg")).expect("mkdir node_modules");
+        std::fs::write(root.join(".gitignore"), "ignored_build/\n*.secret\n").expect("gitignore");
+        std::fs::write(root.join("src/app.rs"), "fn main() {}\n").expect("app");
+        std::fs::write(root.join("ignored_build/out.bin"), "ignored").expect("out");
+        std::fs::write(root.join("top.secret"), "ignored").expect("secret");
+        std::fs::write(root.join("node_modules/pkg/index.js"), "ignored").expect("nm");
+
+        let flat = list_worktree_files_flat(root, 1000).expect("flat index");
+        let paths: Vec<&str> = flat.iter().map(|e| e.path.as_str()).collect();
+        assert!(paths.contains(&"src/app.rs"));
+        assert!(!paths.iter().any(|p| p.contains("ignored_build")));
+        assert!(!paths.iter().any(|p| p.ends_with(".secret")));
+        assert!(!paths.iter().any(|p| p.contains("node_modules")));
     }
 }

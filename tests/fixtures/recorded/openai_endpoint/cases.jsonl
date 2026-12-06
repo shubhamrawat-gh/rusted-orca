@@ -1,0 +1,484 @@
+{"fn":"openAiCompatibleTranscriptionUrl","args":["trailing.straße"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a.b.c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["tab\tseparated  padded  "],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[".leading"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["straße"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["key_name-1line1\nline2"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[".leadinga:b:c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["{name} has {count} items"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["line1\nline2"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["😀"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["😀ns:key.path"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["tab\tseparated"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a.b.c:"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["Hello World"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[":"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["﻿bom"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ns:key.path"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["😀abc"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a.b.ca😀b😀c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a😀b😀cünïcödé"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["HELLO"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["src/a/b.ts"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a:b:c"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ünïcödé"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a😀b😀c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[""],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[":hello world"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["key_name-1"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["İstanbulΣΊΣΥΦΟΣ"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["日本語のテキスト"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["  padded  "],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["line1\nline2key_name-1"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["﻿boma.b.c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a😀b😀cemoji 👍🏽 mix"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["line1\nline2tab\tseparated"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ΣΊΣΥΦΟΣ"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["HELLO.leading"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ab"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["trailing."],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["emoji 👍🏽 mix"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["./x/**/*.json"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["abünïcödé"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["emoji 👍🏽 mix:"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["İstanbul"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["line1\nline2İstanbul"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["é  padded  "],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a:b:c:"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["hello"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["key_name-1a..b"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a..b"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["emoji 👍🏽 mixab"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["abΣΊΣΥΦΟΣ"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["src/a/b.tsΣΊΣΥΦΟΣ"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["é"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a..bhello"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["  padded  ΣΊΣΥΦΟΣ"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["日本語のテキストa.b.c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["hello world"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["abc"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a😀b😀cns:key.path"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a:"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["src/a/b.ts./x/**/*.json"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["Hello WorldΣΊΣΥΦΟΣ"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["HELLOtab\tseparated"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ns:key.patha"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a..bΣΊΣΥΦΟΣ"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["emoji 👍🏽 mixHELLO"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["abcHELLO"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["İstanbul😀"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["  padded  ﻿bom"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["src/a/b.ts😀"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["abc.leading"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a.b.ca:b:c"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["  padded  tab\tseparated"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["abc😀"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ünïcödéa..b"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["line1\nline2line1\nline2"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["aΣΊΣΥΦΟΣ"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["  padded  ab"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[":ΣΊΣΥΦΟΣ"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["{name} has {count} itemsHELLO"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["key_name-1.leading"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[".leading  padded  "],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ΣΊΣΥΦΟΣhello"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["src/a/b.tssrc/a/b.ts"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["  padded  hello"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["emoji 👍🏽 mixa😀b😀c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ésrc/a/b.ts"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a..ba..b"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["emoji 👍🏽 mixa.b.c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a..bünïcödé"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["abcé"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[".leadingé"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["line1\nline2hello"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["éa:b:c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["HELLO  padded  "],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["hello worldtrailing."],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["./x/**/*.jsonHello World"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["HELLOa.b.c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["  padded  a"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["﻿bomHello World"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["{name} has {count} itemsHello World"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["{name} has {count} itemshello world"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["aünïcödé"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a:b:csrc/a/b.ts"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["aa😀b😀c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["  padded  İstanbul"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["  padded  line1\nline2"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["./x/**/*.jsonemoji 👍🏽 mix"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["straße.leading"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["éHello World"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["﻿bom./x/**/*.json"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["tab\tseparated😀"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["hello worldΣΊΣΥΦΟΣ"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ns:key.pathtab\tseparated"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["hello worldline1\nline2"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ΣΊΣΥΦΟΣ{name} has {count} items"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a.b.cHello World"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["emoji 👍🏽 mixtrailing."],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ns:key.path﻿bom"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["aHELLO"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["./x/**/*.jsonstraße"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["Hello Worldab"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ΣΊΣΥΦΟΣ./x/**/*.json"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[":emoji 👍🏽 mix"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["  padded  emoji 👍🏽 mix"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["aa:b:c"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["emoji 👍🏽 mixİstanbul"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["😀a:b:c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a😀b😀c.leading"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ns:key.patha..b"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["abc:"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["éhello world"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["hello worldİstanbul"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[".leadinga😀b😀c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a:b:chello world"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["key_name-1﻿bom"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["src/a/b.tsa.b.c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["İstanbulabc"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["line1\nline2abc"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["straße😀"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[".leadingstraße"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["helloünïcödé"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["😀trailing."],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["Hello World﻿bom"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ΣΊΣΥΦΟΣa:b:c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ns:key.path{name} has {count} items"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["Hello Worldhello world"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["﻿bom  padded  "],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["emoji 👍🏽 mixé"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["abc  padded  "],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["key_name-1hello world"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a.b.cünïcödé"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["éünïcödé"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ünïcödé{name} has {count} items"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["./x/**/*.json./x/**/*.json"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["İstanbulünïcödé"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["Hello Worlda.b.c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ΣΊΣΥΦΟΣ﻿bom"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a😀b😀csrc/a/b.ts"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a.b.cİstanbul"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["é😀"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["line1\nline2{name} has {count} items"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["src/a/b.tsabc"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["./x/**/*.jsonİstanbul"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["./x/**/*.jsontrailing."],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ünïcödéa"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["key_name-1日本語のテキスト"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["tab\tseparatedHELLO"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["hello worldHello World"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["./x/**/*.jsona"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["line1\nline2a.b.c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a{name} has {count} items"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[":a.b.c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a.b.cns:key.path"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["trailing..leading"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["﻿bomkey_name-1"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["hello./x/**/*.json"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a😀b😀cHello World"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[".leading{name} has {count} items"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a.b.cline1\nline2"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["atrailing."],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a:b:ca.b.c"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["emoji 👍🏽 mixsrc/a/b.ts"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["abkey_name-1"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["Hello World./x/**/*.json"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ΣΊΣΥΦΟΣkey_name-1"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["aa.b.c"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ns:key.path  padded  "],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[":ünïcödé"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a.leading"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["{name} has {count} itemsline1\nline2"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["abckey_name-1"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["hello worlda..b"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["trailing.ns:key.path"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["😀src/a/b.ts"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":[":HELLO"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["hello worlda"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["trailing.abc"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["héllo wörld"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["👍🏽 thumbs"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["日本語"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ılık ırmak"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["👨‍👩‍👧 family"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a b"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a😀b"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a²b x½ y①"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["aⅠb Ⅻ"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a𐐀b 𝐀bc"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["कि ٣٤"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["Iı İi"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["K K k"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ſ s S"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["x‍y 👨‍👩‍👧"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["a b c　d"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["١٢٣ ٤٥"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["𝟘𝟙 ²³"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["snake_case foo-bar o'neil"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ǅungla Ǆ"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["one\r\ntwo threefour"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["café café"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ΣΑΣ σας ς"],"error":"Enter a full base URL, such as https://api.groq.com/openai/v1","error_type":"Error","post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["İstanbul","İstanbul"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["﻿bom","  padded  trailing."],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["./x/**/*.json  padded  ","a:b:c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["line1\nline2","a.b.cns:key.path"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["trailing.","日本語のテキスト"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ns:key.path","a😀b😀c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["./x/**/*.jsonline1\nline2","hello:"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["src/a/b.ts","é"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["HELLO","ΣΊΣΥΦΟΣa😀b😀c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a:","ünïcödé"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["e} has {count} it","{name} has {count} items"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["İstanbulstraße","BULSTRASS"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ns:key.pathstraße","emoji 👍🏽 mixhello"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a😀b😀c","key_name-1"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["﻿bomtrailing.","hello worldkey_name-1"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["  padded  ","tab\tseparated"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["日本語のテキスト","語"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["{name} has {count} items","Hello Worldstraße"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["é",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["﻿bom","é"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["src/a/b.tsstraße","a.b.c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["hello world",".leading"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["atab\tseparated","İstanbul"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["abctrailing.","hello worldé"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["é","hello"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["abc","HELLO"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a😀b😀cabc","hello worldline1\nline2"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["tab\tseparated","ab"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a😀b😀","a😀b😀c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ab","ab"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["","ΣΊΣΥΦΟΣ"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["😀","😀"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["trailing.",".leading"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["é","a..b"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a😀b😀c","tab\tseparated"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["Hello World","key_name-1"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ab",":"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ünïcödéstraße","TRASSE"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["lo worl","éhello world"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["HELLO","İstanbul"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["hellons:key.path","ey.pat"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["日本語のテキスト","ns:key.pathtrailing."],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["straße","T"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["本語","日本語のテキスト"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ns:key.path",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["straßea:b:c",".leading"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["straße","﻿bom"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ünïcödéemoji 👍🏽 mix","src/a/b.ts"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a😀b😀c","src/a/b.ts"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["日本語のテキストkey_name-1","{name} has {count} items"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[":","  padded  "],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["key_name-1","ey_name-"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ΣΊΣΥΦΟΣ","hello"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ünïcödé","trailing."],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["","é"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["emoji 👍🏽 mix","Hello World"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["abc","line1\nline2"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["İstanbulabc","tab\tseparated"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[":","tab\tseparated"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["key_name-1","HELLO"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["trailing.src/a/b.ts","a😀b😀c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["","hello world"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["trailing.","Hello World"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["aß","straßestraße"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","a😀b😀c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a:b:c","😀"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["hello","key_name-1"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["é","é"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["emoji 👍🏽 mix.leading","./x/**/*.json"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ΣΊΣΥΦΟΣemoji 👍🏽 mix",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a:b:c","tab\tseparatedstraße"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["c","ünïcödé"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["trailing.","ns:key.path"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["  padded  ","a..b"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["L","helloa"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["  ","  padded  "],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["straßeé","hello world"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[" mix","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["./x/**/*.json😀","a😀b😀c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["﻿bom","abc"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["line1\nline2key_name-1","src/a/b.ts"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["{name} has {count} itemssrc/a/b.ts","a.b.c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ab","﻿bom"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[".json:","./x/**/*.json:"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a:b:c","hello"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ΦΟ","ΣΊΣΥΦΟΣ"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ünïcödé","hello world"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["﻿bom","M"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["tab\tseparated","a😀b😀c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[":","a..bhello"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a..b","Hello World"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["hello","hell"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["😀","key_name-1"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ΣΊΣΥΦΟΣ:","a😀b😀c😀"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["Hello World","WO"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["HELLOa😀b😀c","./x/**/*.json"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["","line1\nline2"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["src/a/b.ts","key_name-1"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["lo","hello"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["HELLO","a:b:c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[":","ab"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["g",".leading"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a.b.c","src/a/b.ts"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a:b:c{name} has {count} items","trailing."],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["E","é"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[":","﻿boma😀b😀c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["😀﻿bom","a😀b😀c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["Hello World","😀"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["src/a/b.ts","﻿bom"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["HELLO","./x/**/*.json"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ΣΊΣΥΦΟΣ.leading","a..b"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["./x/**/*.jsonabc","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["😀","line1\nline2"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["﻿bom","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["é","trailing."],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["e","emoji 👍🏽 mixkey_name-1"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["﻿bom","😀"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ns:key.path","😀"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["語のテキストA","日本語のテキストa😀b😀c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["  padded  ","PADDED "],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["b","ab"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["é","a:b:ca:b:c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["Hello World","hello"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["key_name-1","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["tra","straße"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["key_name-1hello","😀"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[".","  padded  a..b"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["leadin",".leading"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a.b.c","hello"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ΣΊΣΥΦΟΣ","a:b:c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["{name} has {count} items","m"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ing","trailing."],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["hello日本語のテキスト","テキスト"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["tab\tseparated","trailing."],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["  padded  ","a:b:c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ünïcödé","ünïcödé"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["./x/**/*.json","ns:key.path"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["Hello World","İstanbul"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["﻿bom","o"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["😀","ab"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["emoji 👍🏽 mix","src/a/b.tsns:key.path"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["key_name-1","src/a/b.ts"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ünïcödé","  padded  "],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[".leading","a:b:c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a.b.c","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["HELLO","emoji 👍🏽 mixab"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["straße","😀"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["hello world","Hello World"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["  padded  ","DE"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a.b.c",".b."],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a..b","abcline1\nline2"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["İstanbul","l"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["tab\tseparated","src/a/b.ts"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[":","src/a/b.ts"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["é","emoji 👍🏽 mix"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ns:key.path","tab\tseparated"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["straße",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["abc","a.b.cΣΊΣΥΦΟΣ"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["./x/**/*.json😀","é"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a.b.c","é"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["Hello World","a"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["HA.","ns:key.patha..b"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["A","ns:key.path"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["cö","ünïcödé"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a..b","a"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["日本語のテキスト","é"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[".leading","ΣΊΣΥΦΟΣ"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a😀b😀c","a😀"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["","abc😀"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["Hello World","l"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a😀b😀c","😀b😀c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a..b",":"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[":",":"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["src/a/b.tskey_name-1","abc"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ünïcödé","ns:key.path"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ns:key.pathhello world","tab\tseparated"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["Hello World","tab\tseparated"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["é","ünïcödé"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a:b:c😀","a😀b😀c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a😀b😀c",".leading"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a.b.c","trailing."],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["{name} has {count} items",".leading"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[":","a.b.c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["hello worldΣΊΣΥΦΟΣ","trailing."],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[".leadinga:b:c","straße"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ΣΊΣΥΦΟΣ","Σ"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["İstanbul😀","ul"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ΣΊΣΥΦΟΣ",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["src/a/b.ts","./x/**/*.json"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["src/a/b.ts","line1\nline2"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["日本語のテキスト","a.b.c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["key_name-1a..b","./x/**/*.json"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["src/a/b.tssrc/a/b.ts","é"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["﻿bom","key_name-1:"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["O","hello"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":[".leading","a😀b😀c"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["key_name-1a","src/a/b.ts"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a.b.c",".B."],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["hello world","  padded  "],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["héllo wörld",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["👍🏽 thumbs",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["日本語",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["İstanbul",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ılık ırmak",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["👨‍👩‍👧 family",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a b",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a😀b",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["﻿bom",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a²b x½ y①",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["aⅠb Ⅻ",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a𐐀b 𝐀bc",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["कि ٣٤",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["Iı İi",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["K K k",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ſ s S",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["x‍y 👨‍👩‍👧",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a b c　d",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["١٢٣ ٤٥",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["𝟘𝟙 ²³",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["snake_case foo-bar o'neil",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ǅungla Ǆ",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["one\r\ntwo threefour",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["café café",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["ΣΑΣ σας ς",""],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","héllo wörld"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","👍🏽 thumbs"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","日本語"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","é"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","İstanbul"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","straße"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","ılık ırmak"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","👨‍👩‍👧 family"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","a b"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","ΣΊΣΥΦΟΣ"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","a😀b"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","﻿bom"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","a²b x½ y①"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","aⅠb Ⅻ"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","a𐐀b 𝐀bc"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","कि ٣٤"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","Iı İi"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","K K k"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","ſ s S"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","x‍y 👨‍👩‍👧"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","a b c　d"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","١٢٣ ٤٥"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","𝟘𝟙 ²³"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","snake_case foo-bar o'neil"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","ǅungla Ǆ"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","one\r\ntwo threefour"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","café café"],"ok":false,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["a","ΣΑΣ σας ς"],"ok":false,"post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["https://api.groq.com/openai/v1"],"ok":"https://api.groq.com/openai/v1/audio/transcriptions","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["https://api.groq.com/openai/v1///"],"ok":"https://api.groq.com/openai/v1/audio/transcriptions","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["http://localhost:8080/v1/audio/transcriptions"],"ok":"http://localhost:8080/v1/audio/transcriptions","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["http://user:pass@localhost:8080/v1"],"error":"Put the key in the API Key field, not in the base URL","error_type":"Error","post":true}
+{"fn":"openAiCompatibleTranscriptionUrl","args":["ftp://example.com/v1"],"error":"The base URL must start with https:// or http://","error_type":"Error","post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["https://api.groq.com/openai/v1/","https://api.groq.com/openai/v1/audio/transcriptions"],"ok":true,"post":true}
+{"fn":"isSameOpenAiCompatibleEndpoint","args":["https://api.groq.com/openai/v1","https://other.example.com/v1"],"ok":false,"post":true}

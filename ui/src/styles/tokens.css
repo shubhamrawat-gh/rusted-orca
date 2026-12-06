@@ -1,128 +1,245 @@
-/* Keel Design Tokens
- * Dark-first, calm, dense, high-contrast workbench palette.
- * Single accent color (--accent) plus semantic state tokens.
- */
+/* Keel Design Tokens — matching upstream desktop workbench surface, contrast & typography scale */
 
-:root,
+:root {
+  --workspace-tab-row-height: 32px;
+  --divider-grab-reach: 7px;
+  --divider-hover-delay: 200ms;
+  --app-header-height: 36px;
+  --status-bar-height: 24px;
+  --window-controls-width: 138px;
+  --app-font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: var(--app-font-family);
+  --font-mono:
+    'SF Mono', SFMono-Regular, ui-monospace, 'Cascadia Code', Menlo, Consolas, 'Liberation Mono',
+    monospace;
+  --radius: 0.625rem;
+  --keel-accent: #ea580c;
+
+  /* Surfaces (Light default) */
+  color-scheme: light;
+  --background: #ffffff;
+  --editor-surface: #ffffff;
+  --foreground: #0a0a0a;
+  --card: #ffffff;
+  --card-foreground: #0a0a0a;
+  --popover: #ffffff;
+  --popover-foreground: #0a0a0a;
+  --floating-surface: rgba(255, 255, 255, 0.82);
+  --dialog-surface: color-mix(in srgb, var(--background) 96%, transparent);
+  --floating-border-default: rgb(0 0 0 / 0.14);
+  --menu-border-default: rgb(0 0 0 / 0.07);
+  --menu-separator-default: rgb(0 0 0 / 0.07);
+
+  --primary: #171717;
+  --primary-foreground: #fafafa;
+  --secondary: #f5f5f5;
+  --secondary-foreground: #171717;
+  --muted: #f5f5f5;
+  --muted-foreground: #696969;
+  --accent: #f5f5f5;
+  --accent-foreground: #171717;
+  --border: #e5e5e5;
+  --input: #e5e5e5;
+  --ring: #a1a1a1;
+
+  /* Semantic & Agent Status */
+  --destructive: #e40014;
+  --destructive-foreground: #ffffff;
+  --status-success: #147638;
+  --status-success-background: color-mix(in srgb, var(--status-success) 10%, transparent);
+  --status-success-border: color-mix(in srgb, var(--status-success) 25%, transparent);
+  --status-warning: #ca8a04;
+  --status-warning-text: color-mix(in srgb, var(--status-warning) 70%, var(--foreground));
+  --status-warning-background: color-mix(in srgb, var(--status-warning) 10%, transparent);
+  --status-warning-border: color-mix(in srgb, var(--status-warning) 25%, transparent);
+  --callout-note: #0969da;
+  --callout-important: #8250df;
+
+  --terminal-pane-locate: #2563eb;
+  --ai-action-accent: #8b5cf6;
+  --agent-question: #ea580c;
+  --agent-question-text: #c2410c;
+  --agent-working: #eab308;
+  --agent-working-text: #b45309;
+  --unread: #3b82f6;
+  --unread-inverse: #3b82f6;
+  --unread-bell: #f59e0b;
+  --activity-bell-dot: hsl(215 40% 55%);
+
+  /* Left Worktree Sidebar (recessed against #fff canvas) */
+  --worktree-sidebar: #f5f5f5;
+  --worktree-sidebar-foreground: #0a0a0a;
+  --worktree-sidebar-accent: #eaeaea;
+  --worktree-sidebar-accent-foreground: #171717;
+  --worktree-sidebar-border: #e5e5e5;
+  --worktree-sidebar-section-divider: #d4d4d8;
+  --worktree-sidebar-ring: #a1a1a1;
+
+  /* Right Inspector Sidebar */
+  --sidebar: #fafafa;
+  --sidebar-foreground: #0a0a0a;
+  --sidebar-primary: #171717;
+  --sidebar-primary-foreground: #fafafa;
+  --sidebar-accent: #f5f5f5;
+  --sidebar-accent-foreground: #171717;
+  --sidebar-border: #e5e5e5;
+  --sidebar-ring: #a1a1a1;
+
+  /* Pane Title Overlay */
+  --terminal-pane-title-on-dark-fg: rgb(255 255 255 / 0.52);
+  --terminal-pane-title-on-dark-input-fg: rgb(255 255 255 / 0.7);
+  --terminal-pane-title-on-dark-placeholder: rgb(255 255 255 / 0.38);
+  --terminal-pane-title-on-dark-button-fg: rgb(255 255 255);
+  --terminal-pane-title-on-dark-button-hover-fg: rgb(255 255 255);
+  --terminal-pane-title-on-dark-input-bg: rgb(255 255 255 / 0.04);
+  --terminal-pane-title-on-dark-separator: rgb(255 255 255 / 0.06);
+  --terminal-pane-title-on-light-fg: rgb(24 24 27 / 0.64);
+  --terminal-pane-title-on-light-input-fg: rgb(24 24 27 / 0.82);
+  --terminal-pane-title-on-light-placeholder: rgb(24 24 27 / 0.48);
+  --terminal-pane-title-on-light-button-fg: rgb(24 24 27);
+  --terminal-pane-title-on-light-button-hover-fg: rgb(24 24 27);
+  --terminal-pane-title-on-light-input-bg: rgb(24 24 27 / 0.05);
+  --terminal-pane-title-on-light-separator: rgb(24 24 27 / 0.1);
+
+  /* Tabs & Split Dividers */
+  --split-divider: #868690;
+  --split-divider-hover: #71717a;
+  --terminal-divider-color: #d4d4d8;
+  --terminal-divider-color-strong: #a1a1aa;
+  --tab-bar: var(--card);
+  --tab-contrast-mix: 8%;
+  --tab-active: var(--tab-bar);
+  --tab-inactive: color-mix(in srgb, var(--foreground) var(--tab-contrast-mix), var(--tab-bar));
+
+  /* Git Decorations & Diff Tints */
+  --git-decoration-added: #587c0c;
+  --git-decoration-modified: #895503;
+  --git-decoration-deleted: #ad0707;
+  --git-decoration-renamed: #007acc;
+  --git-decoration-untracked: #007100;
+  --git-decoration-copied: #007acc;
+  --git-decoration-ignored: #737373;
+  --diff-added: var(--git-decoration-added);
+  --diff-removed: var(--git-decoration-deleted);
+  --diff-added-background: color-mix(in srgb, var(--diff-added) 13%, transparent);
+  --diff-added-gutter: color-mix(in srgb, var(--diff-added) 26%, transparent);
+  --diff-added-emphasis: color-mix(in srgb, var(--diff-added) 15%, transparent);
+  --diff-removed-background: color-mix(in srgb, var(--diff-removed) 11%, transparent);
+  --diff-removed-gutter: color-mix(in srgb, var(--diff-removed) 22%, transparent);
+  --diff-removed-emphasis: color-mix(in srgb, var(--diff-removed) 15%, transparent);
+
+  /* Notices & Toasts */
+  --notice-surface: var(--popover);
+  --notice-border: color-mix(in srgb, var(--popover-foreground) 20%, transparent);
+  --notice-secondary: color-mix(in srgb, var(--foreground) 6%, var(--notice-surface));
+  --notice-accent: var(--accent);
+  --notice-accent-foreground: var(--accent-foreground);
+  --notice-edge: var(--border);
+  --notice-input: var(--input);
+  --notice-muted: var(--muted);
+  --notice-muted-foreground: var(--muted-foreground);
+  --notice-description: color-mix(in srgb, var(--popover-foreground) 80%, transparent);
+  --notice-shadow: 0 16px 40px -8px rgb(0 0 0 / 0.28), 0 3px 8px rgb(0 0 0 / 0.12);
+}
+
+.dark,
 :root[data-theme='dark'] {
   color-scheme: dark;
+  --keel-accent: #f97316;
+  --background: #0a0a0a;
+  --editor-surface: #1e1e1e;
+  --foreground: #f0f0f0;
+  --card: #171717;
+  --card-foreground: #f0f0f0;
+  --popover: #171717;
+  --popover-foreground: #f0f0f0;
+  --floating-surface: rgba(0, 0, 0, 0.72);
+  --dialog-surface: rgba(23, 23, 23, 0.96);
+  --floating-border-default: rgb(255 255 255 / 0.14);
+  --menu-border-default: rgb(255 255 255 / 0.09);
+  --menu-separator-default: rgb(255 255 255 / 0.1);
 
-  /* Surfaces */
-  --bg-canvas: #0b0e12;
-  --bg-sidebar: #0e1217;
-  --bg-surface: #12171e;
-  --bg-elevated: #171e27;
-  --bg-hover: #1e2632;
-  --bg-active: #232d3b;
-  --bg-terminal: #090c10;
+  --primary: #e5e5e5;
+  --primary-foreground: #171717;
+  --secondary: #262626;
+  --secondary-foreground: #f0f0f0;
+  --muted: #262626;
+  --muted-foreground: #acacac;
+  --accent: #404040;
+  --accent-foreground: #f0f0f0;
+  --border: rgb(255 255 255 / 0.07);
+  --input: rgb(255 255 255 / 0.15);
+  --ring: #737373;
 
-  /* Text */
-  --text-primary: #e6edf3;
-  --text-secondary: #9aa7b8;
-  --text-muted: #768496;
-  --text-inverse: #06211e;
+  --destructive: #ff6568;
+  --destructive-foreground: #450a0a;
+  --status-success: #86efac;
+  --status-warning: #eab308;
+  --status-warning-text: var(--status-warning);
+  --callout-note: #4493f8;
+  --callout-important: #ab7df8;
 
-  /* Borders & Focus */
-  --border-subtle: #202834;
-  --border-default: #2b3646;
-  --border-strong: #3b495e;
-  --focus-ring: #2dd4bf;
+  --terminal-pane-locate: #60a5fa;
+  --ai-action-accent: #a78bfa;
+  --agent-question: #f97316;
+  --agent-question-text: #fdba74;
+  --agent-working: #eab308;
+  --agent-working-text: #facc15;
+  --unread: #60a5fa;
+  --unread-inverse: #3b82f6;
+  --activity-bell-dot: hsl(215 40% 62%);
 
-  /* Single Brand Accent */
-  --accent: #2dd4bf;
-  --accent-hover: #5eead4;
-  --accent-muted: color-mix(in srgb, #2dd4bf 16%, transparent);
+  /* Left Worktree Sidebar (lifted #2a2a2a over #0a0a0a canvas) */
+  --worktree-sidebar: #2a2a2a;
+  --worktree-sidebar-foreground: #f0f0f0;
+  --worktree-sidebar-accent: #353535;
+  --worktree-sidebar-accent-foreground: #f0f0f0;
+  --worktree-sidebar-border: rgb(255 255 255 / 0.07);
+  --worktree-sidebar-section-divider: rgb(255 255 255 / 0.14);
+  --worktree-sidebar-ring: #737373;
 
-  /* Semantic Status (Agents + Git) */
-  --status-idle: #768496;
-  --status-working: #38bdf8;
-  --status-needs-input: #f59e0b;
-  --status-done: #34d399;
-  --status-error: #f87171;
+  --sidebar: #171717;
+  --sidebar-foreground: #f0f0f0;
+  --sidebar-primary: #1447e6;
+  --sidebar-primary-foreground: #f0f0f0;
+  --sidebar-accent: #262626;
+  --sidebar-accent-foreground: #f0f0f0;
+  --sidebar-border: rgb(255 255 255 / 0.07);
+  --sidebar-ring: #525252;
 
-  --git-added: #34d399;
-  --git-modified: #fbbf24;
-  --git-deleted: #f87171;
-  --git-renamed: #38bdf8;
+  --split-divider: #71717a;
+  --split-divider-hover: #a1a1aa;
+  --terminal-divider-color: #3f3f46;
+  --terminal-divider-color-strong: #71717a;
+  --tab-contrast-mix: 11%;
+  --tab-active: color-mix(in srgb, var(--foreground) var(--tab-contrast-mix), var(--tab-bar));
+  --tab-inactive: var(--tab-bar);
 
-  /* Typography */
-  --font-sans: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Noto Sans', sans-serif;
-  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
-  --font-size-base: 13px;
-  --text-2xs: 10px;
-  --text-xs: 11px;
-  --text-sm: 12px;
-  --text-md: 13px;
-  --text-lg: 15px;
-  --line-height-tight: 1.25;
-  --line-height-base: 1.45;
+  --git-decoration-added: #81b88b;
+  --git-decoration-modified: #e2c08d;
+  --git-decoration-deleted: #c74e39;
+  --git-decoration-renamed: #73c991;
+  --git-decoration-untracked: #73c991;
+  --git-decoration-copied: #73c991;
+  --git-decoration-ignored: #808080;
+  --diff-added-background: color-mix(in srgb, var(--diff-added) 16%, transparent);
+  --diff-added-gutter: color-mix(in srgb, var(--diff-added) 30%, transparent);
+  --diff-added-emphasis: color-mix(in srgb, var(--diff-added) 20%, transparent);
+  --diff-removed-background: color-mix(in srgb, var(--diff-removed) 18%, transparent);
+  --diff-removed-gutter: color-mix(in srgb, var(--diff-removed) 32%, transparent);
+  --diff-removed-emphasis: color-mix(in srgb, var(--diff-removed) 20%, transparent);
 
-  /* Spacing & Layout */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --sidebar-width: 248px;
-  --inspector-width: 340px;
-  --statusbar-height: 26px;
-  --tabbar-height: 32px;
-
-  /* Radii & Elevation */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-pill: 9999px;
-  --shadow-floating: 0 8px 24px rgba(0, 0, 0, 0.45);
-}
-
-:root[data-theme='light'] {
-  color-scheme: light;
-
-  --bg-canvas: #f6f8fa;
-  --bg-sidebar: #eef2f6;
-  --bg-surface: #ffffff;
-  --bg-elevated: #ffffff;
-  --bg-hover: #e5ebf1;
-  --bg-active: #dce4ed;
-  --bg-terminal: #ffffff;
-
-  --text-primary: #141920;
-  --text-secondary: #465362;
-  --text-muted: #5d6b7a;
-  --text-inverse: #ffffff;
-
-  --border-subtle: #dde3ea;
-  --border-default: #cbd4df;
-  --border-strong: #9fb0c4;
-  --focus-ring: #0f766e;
-
-  --accent: #0f766e;
-  --accent-hover: #0d9488;
-  --accent-muted: color-mix(in srgb, #0f766e 12%, transparent);
-
-  --status-idle: #5d6b7a;
-  --status-working: #0284c7;
-  --status-needs-input: #b45309;
-  --status-done: #059669;
-  --status-error: #dc2626;
-
-  --git-added: #059669;
-  --git-modified: #b45309;
-  --git-deleted: #dc2626;
-  --git-renamed: #0284c7;
-
-  --shadow-floating: 0 8px 24px rgba(15, 23, 42, 0.14);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
+  --notice-surface: color-mix(in srgb, var(--foreground) 15%, var(--popover));
+  --notice-border: color-mix(in srgb, var(--popover-foreground) 22%, transparent);
+  --notice-secondary: color-mix(in srgb, var(--foreground) 10%, var(--notice-surface));
+  --notice-accent: color-mix(in srgb, var(--foreground) 16%, var(--notice-surface));
+  --notice-muted: var(--notice-secondary);
+  --notice-muted-foreground: color-mix(
+    in srgb,
+    var(--popover-foreground) 72%,
+    var(--notice-surface)
+  );
+  --notice-shadow:
+    0 18px 48px -8px rgb(0 0 0 / 0.7), 0 4px 12px rgb(0 0 0 / 0.35),
+    inset 0 1px 0 rgb(255 255 255 / 0.08);
 }

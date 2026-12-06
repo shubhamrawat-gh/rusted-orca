@@ -1,0 +1,642 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
+import {
+  ChevronDown,
+  ChevronRight,
+  CircleHelp,
+  Folder,
+  FolderGit2,
+  FolderPlus,
+  GitBranch,
+  LocateFixed,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Trash2,
+  Zap
+} from 'lucide-react';
+import { ContextMenu, DropdownMenu, Popover } from 'radix-ui';
+import { cn } from '../../lib/cn';
+import type { AgentStatus, ProjectInfo, TerminalSessionInfo, WorktreeInfo } from '../../lib/types';
+import { useAppStore } from '../../store/useAppStore';
+import { TitlebarLeftControls } from '../chrome/WindowChrome';
+import { AgentPresetIcon } from '../icons/AgentPresetIcon';
+import { AgentStatusGlyph, ShortcutKeyCombo } from '../icons/KeelIcons';
+
+type FlatRow =
+  | { kind: 'project'; project: ProjectInfo; worktreeCount: number; collapsed: boolean }
+  | { kind: 'worktree'; worktree: WorktreeInfo; project: ProjectInfo };
+
+function dominantStatus(wtSessions: TerminalSessionInfo[]): AgentStatus | null {
+  if (wtSessions.length === 0) return null;
+  const order: AgentStatus[] = ['needs-input', 'working', 'done', 'idle', 'exited'];
+  for (const st of order) {
+    if (wtSessions.some((s) => s.agent_status === st)) return st;
+  }
+  return null;
+}
+
+export function WorktreeSidebar(): React.JSX.Element | null {
+  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  const sidebarWidth = useAppStore((s) => s.sidebarWidth);
+  const setSidebarWidth = useAppStore((s) => s.setSidebarWidth);
+  const projects = useAppStore((s) => s.projects);
+  const worktrees = useAppStore((s) => s.worktrees);
+  const sessions = useAppStore((s) => s.sessions);
+  const presets = useAppStore((s) => s.presets);
+  const activeWorktreeId = useAppStore((s) => s.activeWorktreeId);
+  const unreadWorktreeIds = useAppStore((s) => s.unreadWorktreeIds);
+  const collapsedProjectIds = useAppStore((s) => s.collapsedProjectIds);
+  const renamingWorktreeId = useAppStore((s) => s.renamingWorktreeId);
+  const keybindings = useAppStore((s) => s.config.keybindings);
+
+  const selectWorktree = useAppStore((s) => s.selectWorktree);
+  const toggleProjectCollapsed = useAppStore((s) => s.toggleProjectCollapsed);
+  const addProjectFromPicker = useAppStore((s) => s.addProjectFromPicker);
+  const removeProject = useAppStore((s) => s.removeProject);
+  const openModal = useAppStore((s) => s.openModal);
+  const openSettings = useAppStore((s) => s.openSettings);
+  const triggerAgentPreset = useAppStore((s) => s.triggerAgentPreset);
+  const spawnNewTab = useAppStore((s) => s.spawnNewTab);
+  const renameWorktree = useAppStore((s) => s.renameWorktree);
+  const setRenamingWorktreeId = useAppStore((s) => s.setRenamingWorktreeId);
+  const deleteWorktree = useAppStore((s) => s.deleteWorktree);
+  const refreshGitDetails = useAppStore((s) => s.refreshGitDetails);
+
+  const activeProjectId = useAppStore((s) => s.activeProjectId);
+  const activeProject =
+    projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
+  const activeIsFolderProject = activeProject?.kind === 'folder';
+  const hasGitProject = projects.some((p) => p.kind !== 'folder');
+
+  const [renameDraft, setRenameDraft] = useState('');
+  const [filterDirtyOnly, setFilterDirtyOnly] = useState(false);
+  const [isResizing, setIsResizing] = useState(false);
+  const [draftWidth, setDraftWidth] = useState<number | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const sessionsByWorktree = useMemo(() => {
+    const map = new Map<string, TerminalSessionInfo[]>();
+    for (const s of sessions) {
+      const list = map.get(s.worktree_id) ?? [];
+      list.push(s);
+      map.set(s.worktree_id, list);
+    }
+    return map;
+  }, [sessions]);
+
+  const rows = useMemo<FlatRow[]>(() => {
+    const out: FlatRow[] = [];
+    for (const project of projects) {
+      const projWts = worktrees.filter(
+        (w) => w.project_id === project.id && (!filterDirtyOnly || w.status.dirty)
+      );
+      const collapsed = collapsedProjectIds.has(project.id);
+      out.push({ kind: 'project', project, worktreeCount: projWts.length, collapsed });
+      if (!collapsed) {
+        for (const wt of projWts) {
+          out.push({ kind: 'worktree', worktree: wt, project });
+        }
+      }
+    }
+    return out;
+  }, [projects, worktrees, collapsedProjectIds, filterDirtyOnly]);
+
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: (idx) => (rows[idx]?.kind === 'project' ? 30 : 48),
+    overscan: 10
+  });
+
+  if (!sidebarOpen) {
+    return null;
+  }
+
+  const startResize = (ev: React.PointerEvent<HTMLDivElement>) => {
+    ev.preventDefault();
+    const startX = ev.clientX;
+    const startW = sidebarWidth;
+    setIsResizing(true);
+    let latest = startW;
+
+    const onMove = (moveEv: PointerEvent) => {
+      latest = Math.min(500, Math.max(220, Math.round(startW + (moveEv.clientX - startX))));
+      setDraftWidth(latest);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      setIsResizing(false);
+      setDraftWidth(null);
+      setSidebarWidth(latest);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const scrollToActive = () => {
+    const idx = rows.findIndex((r) => r.kind === 'worktree' && r.worktree.id === activeWorktreeId);
+    if (idx >= 0) {
+      virtualizer.scrollToIndex(idx, { align: 'center' });
+    }
+  };
+
+  const displayWidth = draftWidth ?? sidebarWidth;
+
+  return (
+    <aside
+      data-keel-sidebar=""
+      style={{ width: displayWidth }}
+      className={cn(
+        'relative flex h-full shrink-0 flex-col border-r border-worktree-sidebar-border bg-worktree-sidebar text-worktree-sidebar-foreground select-none',
+        isResizing && 'transition-none'
+      )}
+    >
+      {/* Top 36px left chrome aligned with workspace tab strip */}
+      <TitlebarLeftControls />
+
+      {/* Search trigger */}
+      <div className="flex flex-col gap-0.5 px-2 pt-2 pb-1">
+        <button
+          type="button"
+          onClick={() => openModal('command-palette')}
+          className="group flex w-full cursor-pointer items-center gap-2 rounded-md bg-worktree-sidebar-foreground/5 px-2 py-1.5 text-left text-[13px] font-medium tracking-tight text-worktree-sidebar-foreground/65 transition-colors hover:bg-worktree-sidebar-foreground/9 hover:text-worktree-sidebar-foreground"
+        >
+          <Search className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
+          <span className="flex-1 truncate">Search</span>
+          <span className="pointer-events-none hidden shrink-0 items-center gap-1 group-hover:flex group-focus-within:flex">
+            <ShortcutKeyCombo
+              spec={keybindings.command_palette}
+              keyCapClassName="border-worktree-sidebar-border bg-worktree-sidebar-foreground/8 text-[9px] text-worktree-sidebar-foreground/60"
+            />
+          </span>
+        </button>
+      </div>
+
+      {/* Section header */}
+      <div className="mt-1 flex h-8 shrink-0 items-center justify-between px-2.5">
+        <button
+          type="button"
+          onClick={() => setFilterDirtyOnly((v) => !v)}
+          className={cn(
+            'cursor-pointer text-xs font-semibold tracking-wide text-muted-foreground/85 hover:text-foreground',
+            filterDirtyOnly && 'text-foreground'
+          )}
+          title={filterDirtyOnly ? 'Showing modified worktrees only (click to clear)' : 'Projects'}
+        >
+          Projects {filterDirtyOnly ? '(dirty)' : ''}
+        </button>
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-worktree-sidebar-accent hover:text-foreground"
+            aria-label="Add project"
+            title="Add folder or Git repository"
+            onClick={() => void addProjectFromPicker()}
+          >
+            <FolderPlus className="size-3.5" strokeWidth={2} />
+          </button>
+          <button
+            type="button"
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-worktree-sidebar-accent hover:text-foreground disabled:opacity-40"
+            aria-label="New worktree"
+            title={
+              activeIsFolderProject
+                ? 'New worktree requires a Git repository'
+                : 'New worktree (Ctrl+N)'
+            }
+            disabled={projects.length === 0 || activeIsFolderProject}
+            onClick={() => openModal('create-worktree')}
+          >
+            <Plus className="size-3.5" strokeWidth={2} />
+          </button>
+        </div>
+      </div>
+
+      {/* Virtualized Project & Worktree list */}
+      <div
+        ref={scrollRef}
+        className="worktree-sidebar-scrollbar min-h-0 flex-1 overflow-y-auto px-1 pb-2"
+      >
+        {projects.length === 0 ? (
+          <div className="px-3 py-6 text-center text-xs text-muted-foreground">
+            <p className="mb-2">No repositories added.</p>
+            <button
+              type="button"
+              onClick={() => void addProjectFromPicker()}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-worktree-sidebar-border bg-worktree-sidebar-foreground/6 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-worktree-sidebar-accent"
+            >
+              <FolderPlus className="size-3.5" />
+              Add project
+            </button>
+          </div>
+        ) : (
+          <div
+            style={{
+              height: `${virtualizer.getTotalSize()}px`,
+              width: '100%',
+              position: 'relative'
+            }}
+          >
+            {virtualizer.getVirtualItems().map((vRow) => {
+              const row = rows[vRow.index];
+              if (!row) return null;
+
+              if (row.kind === 'project') {
+                return (
+                  <div
+                    key={`proj-${row.project.id}`}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      width: '100%',
+                      transform: `translateY(${vRow.start}px)`
+                    }}
+                    className="group flex h-7 items-center gap-1.5 px-2 text-[13px] font-semibold text-worktree-sidebar-foreground/90"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleProjectCollapsed(row.project.id)}
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                    >
+                      {row.collapsed ? (
+                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+                      ) : (
+                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                      )}
+                      {row.project.kind === 'folder' ? (
+                        <Folder className="size-3.5 shrink-0 text-muted-foreground" />
+                      ) : (
+                        <FolderGit2 className="size-3.5 shrink-0 text-muted-foreground" />
+                      )}
+                      <span className="truncate">{row.project.name}</span>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                      {row.project.kind !== 'folder' ? (
+                        <button
+                          type="button"
+                          aria-label={`New worktree in ${row.project.name}`}
+                          title="New worktree"
+                          onClick={() => {
+                            useAppStore.setState({ activeProjectId: row.project.id });
+                            openModal('create-worktree');
+                          }}
+                          className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-worktree-sidebar-accent hover:text-foreground"
+                        >
+                          <Plus className="size-3" />
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${row.project.name}`}
+                        title="Remove project from Keel (keeps files on disk)"
+                        onClick={() => void removeProject(row.project.id)}
+                        className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-worktree-sidebar-accent hover:text-destructive"
+                      >
+                        <Trash2 className="size-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
+              const wt = row.worktree;
+              const isActive = wt.id === activeWorktreeId;
+              const isUnread = unreadWorktreeIds.has(wt.id);
+              const wtSessions = sessionsByWorktree.get(wt.id) ?? [];
+              const agentStatus = dominantStatus(wtSessions);
+              const isRenaming = renamingWorktreeId === wt.id;
+
+              return (
+                <div
+                  key={`wt-${wt.id}`}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${vRow.start}px)`
+                  }}
+                >
+                  <ContextMenu.Root>
+                    <ContextMenu.Trigger asChild>
+                      <div
+                        data-worktree-card-surface="true"
+                        data-worktree-card-active={isActive ? 'primary' : undefined}
+                        onClick={() => {
+                          if (!isRenaming) void selectWorktree(wt.id);
+                        }}
+                        onDoubleClick={() => {
+                          setRenameDraft(wt.label);
+                          setRenamingWorktreeId(wt.id);
+                        }}
+                        className={cn(
+                          'group relative ml-1 mr-1 flex cursor-pointer items-start gap-2 rounded-lg border border-transparent px-2 py-1.5 transition-opacity',
+                          !isActive && 'worktree-sidebar-card-hover'
+                        )}
+                      >
+                        {/* Leading status slot + unread dot */}
+                        <span className="relative mt-0.5 inline-flex size-5 shrink-0 items-center justify-center">
+                          {agentStatus ? (
+                            <AgentStatusGlyph status={agentStatus} />
+                          ) : row.project.kind === 'folder' ? (
+                            <Folder className="size-3.5 text-muted-foreground/70" />
+                          ) : (
+                            <GitBranch className="size-3.5 text-muted-foreground/70" />
+                          )}
+                          {isUnread ? (
+                            <span
+                              data-worktree-unread-alert=""
+                              className="pointer-events-none absolute right-0 bottom-0 size-[6px] rounded-full bg-unread ring-2 ring-worktree-sidebar"
+                            />
+                          ) : null}
+                        </span>
+
+                        {/* Title + metadata */}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            {isRenaming ? (
+                              <input
+                                autoFocus
+                                value={renameDraft}
+                                onChange={(e) => setRenameDraft(e.target.value)}
+                                onClick={(e) => e.stopPropagation()}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    void renameWorktree(wt.id, renameDraft);
+                                  } else if (e.key === 'Escape') {
+                                    setRenamingWorktreeId(null);
+                                  }
+                                }}
+                                onBlur={() => {
+                                  if (renameDraft.trim()) {
+                                    void renameWorktree(wt.id, renameDraft);
+                                  } else {
+                                    setRenamingWorktreeId(null);
+                                  }
+                                }}
+                                className="h-5 w-full rounded border border-ring bg-background px-1 text-[13px] text-foreground outline-none"
+                              />
+                            ) : (
+                              <span
+                                className={cn(
+                                  'truncate text-[13px] leading-5',
+                                  isActive
+                                    ? 'font-medium text-foreground'
+                                    : 'text-worktree-sidebar-foreground/85'
+                                )}
+                              >
+                                {wt.label}
+                              </span>
+                            )}
+
+                            <div className="flex shrink-0 items-center gap-1">
+                              {agentStatus === 'needs-input' ? (
+                                <span className="inline-flex h-4 items-center rounded-[5px] bg-agent-question/15 px-1.5 text-[10px] font-medium text-agent-question-text">
+                                  Needs you
+                                </span>
+                              ) : null}
+                              {wt.status.dirty ? (
+                                <span className="font-mono text-[10px] tabular-nums text-amber-500/90">
+                                  ~{wt.status.changed_files}
+                                </span>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                            <span className="truncate font-mono">{wt.branch}</span>
+                            <span className="flex shrink-0 items-center gap-1.5 text-[10px] tabular-nums">
+                              {wt.status.ahead > 0 ? <span>↑{wt.status.ahead}</span> : null}
+                              {wt.status.behind > 0 ? <span>↓{wt.status.behind}</span> : null}
+                              {wtSessions.length > 0 ? (
+                                <span className="rounded bg-worktree-sidebar-foreground/8 px-1 text-foreground/75">
+                                  {wtSessions.length}
+                                </span>
+                              ) : null}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Quick row actions menu on hover */}
+                        <DropdownMenu.Root>
+                          <DropdownMenu.Trigger asChild>
+                            <button
+                              type="button"
+                              onClick={(e) => e.stopPropagation()}
+                              aria-label="Worktree actions"
+                              className="mt-0.5 hidden size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground group-hover:inline-flex hover:bg-worktree-sidebar-accent hover:text-foreground"
+                            >
+                              <MoreHorizontal className="size-3.5" />
+                            </button>
+                          </DropdownMenu.Trigger>
+                          <DropdownMenu.Portal>
+                            <DropdownMenu.Content
+                              align="start"
+                              sideOffset={4}
+                              className="z-50 min-w-44 rounded-[12px] border border-menu-border bg-popover p-[6px] text-xs text-popover-foreground shadow-floating"
+                            >
+                              <DropdownMenu.Item
+                                onSelect={() => {
+                                  void selectWorktree(wt.id).then(() => spawnNewTab());
+                                }}
+                                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
+                              >
+                                <Plus className="size-3.5" /> New Terminal
+                              </DropdownMenu.Item>
+                              {presets
+                                .filter((p) => p.id !== 'shell')
+                                .map((preset) => (
+                                  <DropdownMenu.Item
+                                    key={preset.id}
+                                    onSelect={() => {
+                                      void selectWorktree(wt.id).then(() =>
+                                        triggerAgentPreset(preset.id)
+                                      );
+                                    }}
+                                    className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
+                                  >
+                                    <AgentPresetIcon
+                                      presetId={preset.id}
+                                      command={preset.command}
+                                      name={preset.name}
+                                      size={14}
+                                    />
+                                    Launch {preset.name}
+                                  </DropdownMenu.Item>
+                                ))}
+                              <DropdownMenu.Separator className="my-1 h-px bg-menu-separator" />
+                              <DropdownMenu.Item
+                                onSelect={() => {
+                                  setRenameDraft(wt.label);
+                                  setRenamingWorktreeId(wt.id);
+                                }}
+                                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
+                              >
+                                <Pencil className="size-3.5" /> Rename Label
+                              </DropdownMenu.Item>
+                              <DropdownMenu.Item
+                                onSelect={() => void refreshGitDetails(wt.id)}
+                                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
+                              >
+                                <RefreshCw className="size-3.5" /> Refresh Status
+                              </DropdownMenu.Item>
+                              {!wt.is_main ? (
+                                <DropdownMenu.Item
+                                  onSelect={() => void deleteWorktree(wt.id, false)}
+                                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-destructive outline-none hover:bg-destructive/15"
+                                >
+                                  <Trash2 className="size-3.5" /> Delete Worktree
+                                </DropdownMenu.Item>
+                              ) : null}
+                            </DropdownMenu.Content>
+                          </DropdownMenu.Portal>
+                        </DropdownMenu.Root>
+                      </div>
+                    </ContextMenu.Trigger>
+
+                    <ContextMenu.Portal>
+                      <ContextMenu.Content className="z-50 min-w-44 rounded-[12px] border border-menu-border bg-popover p-[6px] text-xs text-popover-foreground shadow-floating">
+                        <ContextMenu.Item
+                          onSelect={() => {
+                            void selectWorktree(wt.id).then(() => spawnNewTab());
+                          }}
+                          className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
+                        >
+                          <Plus className="size-3.5" /> New Terminal
+                        </ContextMenu.Item>
+                        <ContextMenu.Item
+                          onSelect={() => {
+                            setRenameDraft(wt.label);
+                            setRenamingWorktreeId(wt.id);
+                          }}
+                          className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
+                        >
+                          <Pencil className="size-3.5" /> Rename
+                        </ContextMenu.Item>
+                        {!wt.is_main ? (
+                          <>
+                            <ContextMenu.Separator className="my-1 h-px bg-menu-separator" />
+                            <ContextMenu.Item
+                              onSelect={() => void deleteWorktree(wt.id, false)}
+                              className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-destructive outline-none hover:bg-destructive/15"
+                            >
+                              <Trash2 className="size-3.5" /> Delete Worktree
+                            </ContextMenu.Item>
+                          </>
+                        ) : null}
+                      </ContextMenu.Content>
+                    </ContextMenu.Portal>
+                  </ContextMenu.Root>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Toolbar */}
+      <div className="mt-auto flex shrink-0 items-center justify-between border-t border-worktree-sidebar-border px-2 py-1.5">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-worktree-sidebar-accent hover:text-foreground"
+            aria-label="Settings"
+            title="Settings (Ctrl+,)"
+            onClick={() => openSettings()}
+          >
+            <Settings className="size-3.5" />
+          </button>
+
+          <Popover.Root>
+            <Popover.Trigger asChild>
+              <button
+                type="button"
+                className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-worktree-sidebar-accent hover:text-foreground"
+                aria-label="Help and shortcuts"
+                title="Keyboard shortcuts & About"
+              >
+                <CircleHelp className="size-3.5" />
+              </button>
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content
+                side="top"
+                align="start"
+                sideOffset={6}
+                className="z-50 w-64 rounded-[12px] border border-menu-border bg-popover p-2.5 text-xs text-popover-foreground shadow-floating"
+              >
+                <div className="mb-1.5 font-semibold text-foreground">Keel Quick Reference</div>
+                <div className="space-y-1 text-[11px] text-muted-foreground">
+                  <div className="flex justify-between">
+                    <span>Search everything</span>
+                    <ShortcutKeyCombo spec="Mod+K" />
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Go to file</span>
+                    <ShortcutKeyCombo spec="Mod+P" />
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Split right / down</span>
+                    <ShortcutKeyCombo spec="Mod+Shift+D" />
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Zoom pane</span>
+                    <ShortcutKeyCombo spec="Mod+Shift+Enter" />
+                  </div>
+                </div>
+                <div className="mt-2 border-t border-border pt-2">
+                  <button
+                    type="button"
+                    onClick={() => openSettings('about')}
+                    className="w-full cursor-pointer rounded-md px-2 py-1 text-left text-[11px] font-medium text-foreground hover:bg-accent"
+                  >
+                    About Keel &amp; MIT Notices →
+                  </button>
+                </div>
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
+        </div>
+
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-worktree-sidebar-accent hover:text-foreground"
+            aria-label="Scroll to active worktree"
+            title="Reveal active worktree"
+            onClick={scrollToActive}
+          >
+            <LocateFixed className="size-3.5" />
+          </button>
+          <button
+            type="button"
+            disabled={!hasGitProject}
+            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-worktree-sidebar-accent hover:text-foreground disabled:opacity-40"
+            title={
+              hasGitProject
+                ? 'Fan-Out prompt to N agents in isolated worktrees'
+                : 'Fan-Out requires a Git repository'
+            }
+            onClick={() => openModal('fan-out')}
+          >
+            <Zap className="size-3 text-amber-500" />
+            Fan-Out
+          </button>
+        </div>
+      </div>
+
+      {/* 9px edge resize handle */}
+      <div
+        onPointerDown={startResize}
+        className="peer absolute -right-[4px] top-0 z-20 h-full w-[9px] cursor-col-resize"
+      />
+      <div className="pointer-events-none absolute -right-px top-0 z-20 h-full w-px bg-transparent transition-colors peer-hover:bg-ring/50" />
+    </aside>
+  );
+}

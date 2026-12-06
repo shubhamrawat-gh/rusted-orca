@@ -84,11 +84,17 @@ enum TermCmd {
         #[arg(long)]
         enter: bool,
     },
-    /// Read buffered terminal output tail
+    /// Read buffered terminal output tail, head+tail window, or rendered VT100 screen
     Read {
         session_id: String,
         #[arg(long)]
         max_bytes: Option<usize>,
+        /// Format truncated output as a head+tail summary preserving start and end
+        #[arg(long, conflicts_with = "screen")]
+        head_tail: bool,
+        /// Reconstruct clean ANSI-stripped visible terminal screen rows via VT100 parser
+        #[arg(long, conflicts_with = "head_tail")]
+        screen: bool,
     },
 }
 
@@ -142,9 +148,13 @@ fn build_rpc_request(command: Commands) -> RpcRequest {
             TermCmd::Read {
                 session_id,
                 max_bytes,
+                head_tail,
+                screen,
             } => RpcRequest::TermRead {
                 session_id,
                 max_bytes,
+                head_tail,
+                screen,
             },
         },
         Commands::Agent { action } => match action {
@@ -318,6 +328,7 @@ fn print_response(resp: &RpcResponse, as_json: bool) -> bool {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
+    engine_platform::pre_main_hardening();
     let cli = Cli::parse();
     let endpoint = cli
         .endpoint
@@ -368,6 +379,39 @@ mod tests {
                 .command,
             Commands::Term {
                 action: TermCmd::Send { enter: true, .. }
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from(["keel", "term", "read", "s1", "--screen"])
+                .expect("term read --screen")
+                .command,
+            Commands::Term {
+                action: TermCmd::Read {
+                    screen: true,
+                    head_tail: false,
+                    ..
+                }
+            }
+        ));
+        assert!(matches!(
+            Cli::try_parse_from([
+                "keel",
+                "term",
+                "read",
+                "s1",
+                "--head-tail",
+                "--max-bytes",
+                "4096"
+            ])
+            .expect("term read --head-tail")
+            .command,
+            Commands::Term {
+                action: TermCmd::Read {
+                    screen: false,
+                    head_tail: true,
+                    max_bytes: Some(4096),
+                    ..
+                }
             }
         ));
         assert!(matches!(

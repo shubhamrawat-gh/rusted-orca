@@ -1,12 +1,26 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod catalog;
+pub mod orchestration;
 pub mod osc_title;
 pub mod shell_args;
 pub mod status;
 
 use std::collections::HashSet;
 
+pub use catalog::{
+    agent_docs_url, agent_permission_args, agent_permission_env, check_agent_install_prereq,
+    detect_agent_catalog, find_executable_in_path, list_wsl_distros, official_agent_install_spec,
+    supported_permission_choices, AgentCatalogStatus, AgentInstallSpec, AgentPermissionChoice,
+    ComputerAwakeMode,
+};
 pub use engine_protocol::{AgentPreset, AgentStatus, PromptMode};
+pub use orchestration::{
+    check_worker_dispatch_depth, migrate_nested_worker_max_depth_default,
+    nested_worker_depth_exceeded_message, nested_worker_depth_next_steps,
+    resolve_nested_worker_max_depth, NestedWorkerDepthMigration, NESTED_WORKER_DEPTH_EXCEEDED_CODE,
+    NESTED_WORKER_MAX_DEPTH_DEFAULT, ROOT_DISPATCH_DEPTH, WORKER_AUTO_CLOSE_GRACE_MS,
+};
 use regex::Regex;
 use serde::Deserialize;
 pub use shell_args::parse_shell_args;
@@ -295,5 +309,15 @@ mod tests {
         assert_eq!(plans[0].branch, "fanout/refactor-auth-tests-claude-2");
         assert_eq!(plans[1].branch, "fanout/refactor-auth-tests-claude-3");
         assert_eq!(plans[2].branch, "fanout/refactor-auth-tests-gemini");
+    }
+
+    #[test]
+    fn resolves_official_install_specs_for_builtin_agents() {
+        for id in ["claude", "codex", "gemini", "cursor", "opencode", "aider"] {
+            let spec = official_agent_install_spec(id).expect("official install spec");
+            assert!(!spec.command_text.is_empty());
+            assert!(!spec.program.is_empty());
+        }
+        assert!(official_agent_install_spec("custom-unknown").is_none());
     }
 }

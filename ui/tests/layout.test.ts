@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  attachCreatedSessionTab,
   buildBalancedSplitTree,
   clampSplitRatio,
   closePane,
@@ -109,4 +110,19 @@ test('buildBalancedSplitTree creates equal side-by-side panes for N agents', () 
   const five = buildBalancedSplitTree(['a1', 'a2', 'a3', 'a4', 'a5']);
   assert.ok(five);
   assert.equal(collectPaneRects(five).length, 5);
+});
+
+test('attachCreatedSessionTab does not duplicate a session already adopted by syncLayout', () => {
+  const s1 = fakeSession('s-agent-1', 'Claude Code');
+  const reconciled = reconcileLayoutWithSessions(undefined, [s1]);
+  assert.equal(reconciled.tabs.length, 1);
+
+  const updated = attachCreatedSessionTab(reconciled, s1, 'Claude Code');
+  assert.equal(updated.tabs.length, 1);
+  assert.equal(updated.activeTabId, reconciled.tabs[0].id);
+
+  const s2 = fakeSession('s-agent-2', 'Codex');
+  const withSecond = attachCreatedSessionTab(updated, s2, 'Codex');
+  assert.equal(withSecond.tabs.length, 2);
+  assert.equal(withSecond.activeTabId, withSecond.tabs[1].id);
 });

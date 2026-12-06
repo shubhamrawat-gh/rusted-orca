@@ -1,13 +1,17 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod head_tail;
 pub mod session;
 pub mod shells;
+pub mod tty_input;
 
 use std::collections::VecDeque;
 
 use thiserror::Error;
 
-pub use session::{AttachedStream, OutputTap, PtyEvent, PtyManager, SpawnSessionConfig};
+pub use session::{
+    resolve_program_path, AttachedStream, OutputTap, PtyEvent, PtyManager, SpawnSessionConfig,
+};
 pub use shells::{detect_shells, resolve_shell};
 
 #[derive(Debug, Error)]
@@ -73,6 +77,10 @@ impl ByteRingBuffer {
         let take = self.buf.len().min(max_bytes);
         let skip = self.buf.len() - take;
         self.buf.iter().skip(skip).copied().collect()
+    }
+
+    pub fn snapshot_all(&self) -> Vec<u8> {
+        self.buf.iter().copied().collect()
     }
 }
 

@@ -1,12 +1,19 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod baseline;
 pub mod diff;
+pub mod fsmonitor;
 pub mod naming;
 pub mod worktree_parser;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
+pub use baseline::{
+    capture_worktree_snapshot, diff_snapshot_trees, diff_worktree_against_snapshot,
+    SnapshotChangedFile, WorktreeSnapshot,
+};
 pub use diff::{
     commit_staged, discard_file, discard_hunk, get_file_diff, get_worktree_details, stage_file,
     stage_hunk, unstage_file, unstage_hunk,
@@ -47,6 +54,9 @@ pub struct GitWorktreeRecord {
 fn base_git_command(repo_dir: &Path, optional_locks_disabled: bool) -> Command {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(repo_dir);
+    if let Some(override_cfg) = fsmonitor::detect_fsmonitor_override(repo_dir) {
+        cmd.arg("-c").arg(override_cfg);
+    }
     cmd.env("GIT_TERMINAL_PROMPT", "0");
     if optional_locks_disabled {
         cmd.env("GIT_OPTIONAL_LOCKS", "0");
@@ -241,47 +251,108 @@ pub fn list_worktrees(repo_root: &Path) -> Result<Vec<GitWorktreeRecord>, GitErr
     let text = String::from_utf8_lossy(&out);
     let parsed = parse_worktree_list(&text, true);
 
-    let mut records = Vec::new();
-    for entry in parsed {
-        if entry.is_bare {
-            continue;
-        }
-        let wt_path = normalize_host_path(Path::new(&entry.path));
-        let branch_display = if entry.branch.is_empty() {
-            String::from("(detached)")
-        } else {
-            branch_ref_label(&entry.branch).to_string()
-        };
-        let status = if !entry.prunable && wt_path.is_dir() {
-            get_status_summary(&wt_path).unwrap_or(WorktreeStatusSummary {
-                branch: branch_display.clone(),
-                ahead: 0,
-                behind: 0,
-                dirty: false,
-                changed_files: 0,
-            })
-        } else {
-            WorktreeStatusSummary {
-                branch: branch_display.clone(),
-                ahead: 0,
-                behind: 0,
-                dirty: false,
-                changed_files: 0,
+    struct PendingWorktree {
+        entry: ParsedWorktreeEntry,
+        wt_path: PathBuf,
+        branch_display: String,
+        needs_status: bool,
+    }
+
+    let pending: Vec<PendingWorktree> = parsed
+        .into_iter()
+        .filter(|entry| !entry.is_bare)
+        .map(|entry| {
+            let wt_path = normalize_host_path(Path::new(&entry.path));
+            let branch_display = if entry.branch.is_empty() {
+                String::from("(detached)")
+            } else {
+                branch_ref_label(&entry.branch).to_string()
+            };
+            let needs_status = !entry.prunable && wt_path.is_dir();
+            PendingWorktree {
+                entry,
+                wt_path,
+                branch_display,
+                needs_status,
             }
-        };
-        let path_display = wt_path.to_string_lossy().into_owned();
+        })
+        .collect();
+
+    let active_indices: Vec<usize> = pending
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, item)| item.needs_status.then_some(idx))
+        .collect();
+
+    let mut statuses: Vec<Option<WorktreeStatusSummary>> = vec![None; pending.len()];
+    if active_indices.len() <= 1 {
+        for idx in active_indices {
+            if let Ok(summary) = get_status_summary(&pending[idx].wt_path) {
+                statuses[idx] = Some(summary);
+            }
+        }
+    } else {
+        let cursor = AtomicUsize::new(0);
+        let worker_count = active_indices.len().min(
+            std::thread::available_parallelism()
+                .map_or(4, |n| n.get())
+                .clamp(2, 6),
+        );
+        let per_worker: Vec<Vec<(usize, Option<WorktreeStatusSummary>)>> =
+            std::thread::scope(|scope| {
+                let mut handles = Vec::with_capacity(worker_count);
+                for _ in 0..worker_count {
+                    handles.push(scope.spawn(|| {
+                        let mut local = Vec::new();
+                        loop {
+                            let pos = cursor.fetch_add(1, Ordering::Relaxed);
+                            if pos >= active_indices.len() {
+                                break;
+                            }
+                            let idx = active_indices[pos];
+                            let summary = get_status_summary(&pending[idx].wt_path).ok();
+                            local.push((idx, summary));
+                        }
+                        local
+                    }));
+                }
+                let mut collected = Vec::with_capacity(worker_count);
+                for handle in handles {
+                    if let Ok(chunk) = handle.join() {
+                        collected.push(chunk);
+                    }
+                }
+                collected
+            });
+        for chunk in per_worker {
+            for (idx, summary) in chunk {
+                statuses[idx] = summary;
+            }
+        }
+    }
+
+    let mut records = Vec::with_capacity(pending.len());
+    for (item, status_opt) in pending.into_iter().zip(statuses) {
+        let status = status_opt.unwrap_or_else(|| WorktreeStatusSummary {
+            branch: item.branch_display.clone(),
+            ahead: 0,
+            behind: 0,
+            dirty: false,
+            changed_files: 0,
+        });
+        let path_display = item.wt_path.to_string_lossy().into_owned();
         records.push(GitWorktreeRecord {
-            path: wt_path,
+            path: item.wt_path,
             path_display,
-            head: entry.head,
+            head: item.entry.head,
             branch: if status.branch.is_empty() || status.branch == "(detached)" {
-                branch_display
+                item.branch_display
             } else {
                 status.branch.clone()
             },
-            is_main: entry.is_main_worktree,
-            locked: entry.locked,
-            prunable: entry.prunable,
+            is_main: item.entry.is_main_worktree,
+            locked: item.entry.locked,
+            prunable: item.entry.prunable,
             status,
         });
     }

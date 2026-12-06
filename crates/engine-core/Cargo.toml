@@ -8,21 +8,31 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+arc-swap.workspace = true
 dirs.workspace = true
 engine-agents = { path = "../engine-agents" }
 engine-git = { path = "../engine-git" }
+engine-platform = { path = "../engine-platform" }
 engine-protocol = { path = "../engine-protocol" }
 engine-pty = { path = "../engine-pty" }
 engine-store = { path = "../engine-store" }
+ignore.workspace = true
 notify.workspace = true
 notify-debouncer-mini.workspace = true
+nucleo-matcher.workspace = true
 parking_lot.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sysinfo.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+unicode-normalization.workspace = true
+url.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

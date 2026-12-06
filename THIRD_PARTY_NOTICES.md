@@ -1,13 +1,15 @@
 # Third-Party Notices
 
-This project (`Keel`) is a clean-room Rust implementation inspired by the behavior and user experience of `stablyai/orca`, which is licensed under the MIT License.
+This project (`Keel`) is a clean-room Rust-engine Application Development Environment whose UI layout, interaction design, design tokens, and ported UI components follow the MIT-licensed upstream `stablyai/orca` project.
+
+- Upstream MIT copyright and permission notice: [`LICENSE-ORCA-MIT`](LICENSE-ORCA-MIT)
 
 ---
 
-## stablyai/orca
+## Upstream Attribution (`stablyai/orca`)
 
 Repository: https://github.com/stablyai/orca  
-License: MIT
+License: MIT (`LICENSE-ORCA-MIT`)
 
 ```text
 MIT License
@@ -32,3 +34,10 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+---
+
+## Bundled Fonts
+
+- **Geist Font (`ui/src/assets/fonts/Geist-Variable.woff2`)** — Licensed under the SIL Open Font License 1.1 (`Copyright (c) Vercel, Inc.`).
+

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use engine_platform::ProcessTreeGuard;
 use engine_protocol::{AgentStatus, TerminalSessionInfo};
 use parking_lot::{Condvar, Mutex, RwLock};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
@@ -12,6 +13,9 @@ use tokio::sync::{broadcast, mpsc, Notify};
 use tracing::{debug, warn};
 use uuid::Uuid;
 
+use crate::head_tail::format_head_tail;
+#[cfg(windows)]
+use crate::tty_input::WindowsTtyInputNormalizer;
 use crate::{ByteRingBuffer, PtyError};
 
 /// Chunk size used when blocking-reading raw PTY bytes.
@@ -251,6 +255,11 @@ impl OutputShared {
         let truncated = guard.ring.total_written() > max_bytes as u64;
         (guard.ring.snapshot_tail(max_bytes), truncated)
     }
+
+    fn snapshot_all(&self) -> (Vec<u8>, u64) {
+        let guard = self.state.lock();
+        (guard.ring.snapshot_all(), guard.ring.total_written())
+    }
 }
 
 async fn run_flush_loop(output: Arc<OutputShared>) {
@@ -285,12 +294,19 @@ struct SessionMeta {
     agent_status: AgentStatus,
 }
 
+struct PtyWriter {
+    inner: Box<dyn Write + Send>,
+    #[cfg(windows)]
+    normalizer: WindowsTtyInputNormalizer,
+}
+
 struct PtySession {
     id: String,
     meta: Mutex<SessionMeta>,
     master: Mutex<Box<dyn MasterPty + Send>>,
-    writer: Mutex<Option<Box<dyn Write + Send>>>,
+    writer: Mutex<Option<PtyWriter>>,
     killer: Mutex<Option<Box<dyn ChildKiller + Send + Sync>>>,
+    tree_guard: Option<Arc<ProcessTreeGuard>>,
     output: Arc<OutputShared>,
 }
 
@@ -384,12 +400,23 @@ impl PtyManager {
             })
             .map_err(|e| PtyError::Pty(e.to_string()))?;
 
-        let (resolved_program, resolved_args) = resolve_spawn_invocation(&cfg.program, &cfg.args);
+        let (resolved_program, resolved_args, extra_path_dir) =
+            resolve_spawn_invocation(&cfg.program, &cfg.args);
         let mut cmd = CommandBuilder::new(&resolved_program);
         cmd.args(&resolved_args);
         cmd.cwd(&cfg.cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
+        if let Some(dir) = extra_path_dir {
+            let base_path = std::env::var_os("PATH").unwrap_or_default();
+            let mut paths: Vec<PathBuf> = std::env::split_paths(&base_path).collect();
+            if !paths.iter().any(|p| p == &dir) {
+                paths.insert(0, dir);
+                if let Ok(joined) = std::env::join_paths(&paths) {
+                    cmd.env("PATH", joined);
+                }
+            }
+        }
         for (k, v) in &cfg.env {
             cmd.env(k, v);
         }
@@ -401,6 +428,10 @@ impl PtyManager {
         // Drop slave immediately so EOF propagates once the child process exits.
         drop(pair.slave);
 
+        let tree_guard = child
+            .process_id()
+            .and_then(ProcessTreeGuard::attach_child_pid)
+            .map(Arc::new);
         let killer = child.clone_killer();
         let mut reader = pair
             .master
@@ -431,8 +462,13 @@ impl PtyManager {
                 agent_status: AgentStatus::Idle,
             }),
             master: Mutex::new(pair.master),
-            writer: Mutex::new(Some(writer)),
+            writer: Mutex::new(Some(PtyWriter {
+                inner: writer,
+                #[cfg(windows)]
+                normalizer: WindowsTtyInputNormalizer::default(),
+            })),
             killer: Mutex::new(Some(killer)),
+            tree_guard,
             output: Arc::clone(&output),
         });
 
@@ -467,10 +503,11 @@ impl PtyManager {
                                         strip_first_occurrence(&buf[..n], b"\x1b[6n")
                                     {
                                         // Answer ConPTY's initial CPR probe when headless so output flushes immediately.
-                                        if let Some(writer) = reader_session.writer.lock().as_mut()
+                                        if let Some(pty_writer) =
+                                            reader_session.writer.lock().as_mut()
                                         {
-                                            let _ = writer.write_all(b"\x1b[1;1R");
-                                            let _ = writer.flush();
+                                            let _ = pty_writer.inner.write_all(b"\x1b[1;1R");
+                                            let _ = pty_writer.inner.flush();
                                         }
                                         if let Some(tap) = &output_tap {
                                             if !stripped.is_empty() {
@@ -507,7 +544,12 @@ impl PtyManager {
             .name(format!("keel-pty-wt-{:.8}", session_id))
             .spawn(move || {
                 let exit_code = match child.wait() {
-                    Ok(status) => Some(status.exit_code()),
+                    Ok(status) => {
+                        if let Some(ref guard) = wait_session.tree_guard {
+                            guard.preserve_descendants();
+                        }
+                        Some(status.exit_code())
+                    }
                     Err(err) => {
                         warn!(session_id = %wait_session.id, "pty wait failed: {err}");
                         None
@@ -532,13 +574,21 @@ impl PtyManager {
     pub fn write(&self, session_id: &str, data: &[u8]) -> Result<usize, PtyError> {
         let session = self.get_session(session_id)?;
         let mut writer_guard = session.writer.lock();
-        let Some(writer) = writer_guard.as_mut() else {
+        let Some(pty_writer) = writer_guard.as_mut() else {
             return Err(PtyError::Pty(format!(
                 "session {session_id} has already exited"
             )));
         };
-        writer.write_all(data)?;
-        writer.flush()?;
+        #[cfg(windows)]
+        {
+            let normalized = pty_writer.normalizer.normalize(data);
+            pty_writer.inner.write_all(&normalized)?;
+        }
+        #[cfg(not(windows))]
+        {
+            pty_writer.inner.write_all(data)?;
+        }
+        pty_writer.inner.flush()?;
         Ok(data.len())
     }
 
@@ -591,6 +641,34 @@ impl PtyManager {
         Ok(session.output.snapshot_tail(max_bytes))
     }
 
+    /// Reads captured output formatted as a head+tail window within `max_bytes`, preserving
+    /// both startup context and latest output when the transcript exceeds the budget.
+    pub fn read_head_tail(
+        &self,
+        session_id: &str,
+        max_bytes: usize,
+    ) -> Result<(Vec<u8>, bool), PtyError> {
+        let session = self.get_session(session_id)?;
+        let (all, total_written) = session.output.snapshot_all();
+        let (formatted, ht_truncated) = format_head_tail(&all, max_bytes);
+        let ring_truncated = total_written > all.len() as u64;
+        Ok((formatted, ht_truncated || ring_truncated))
+    }
+
+    /// Reconstructs clean visible terminal screen rows on demand using `vt100::Parser` without
+    /// maintaining any per-session parser memory in the steady state.
+    pub fn read_screen(&self, session_id: &str) -> Result<(String, bool), PtyError> {
+        let session = self.get_session(session_id)?;
+        let (raw, total_written) = session.output.snapshot_all();
+        let (cols, rows) = {
+            let meta = session.meta.lock();
+            (meta.cols.max(2), meta.rows.max(1))
+        };
+        let contents = render_vt100_screen(&raw, cols, rows);
+        let truncated = total_written > raw.len() as u64;
+        Ok((contents, truncated))
+    }
+
     pub fn close_session(&self, session_id: &str) -> Result<(), PtyError> {
         let session = self
             .sessions
@@ -600,6 +678,9 @@ impl PtyManager {
 
         session.output.mark_closed();
         *session.writer.lock() = None;
+        if let Some(ref tree_guard) = session.tree_guard {
+            tree_guard.terminate();
+        }
         if let Some(mut killer) = session.killer.lock().take() {
             if let Err(err) = killer.kill() {
                 debug!(session_id, "pty kill returned non-fatal error: {err}");
@@ -658,6 +739,13 @@ impl PtyManager {
             .collect()
     }
 
+    pub fn has_working_session(&self) -> bool {
+        let sessions = self.sessions.read();
+        sessions
+            .values()
+            .any(|s| s.meta.lock().agent_status == AgentStatus::Working)
+    }
+
     pub fn buffer_totals(&self) -> (usize, usize) {
         let sessions = self.sessions.read();
         let count = sessions.len();
@@ -674,15 +762,33 @@ impl PtyManager {
     }
 }
 
-fn resolve_spawn_invocation(program: &str, args: &[String]) -> (String, Vec<String>) {
+fn render_vt100_screen(raw: &[u8], cols: u16, rows: u16) -> String {
+    use std::num::NonZeroU16;
+    let safe_rows = NonZeroU16::new(rows).unwrap_or(NonZeroU16::MIN);
+    let safe_cols = NonZeroU16::new(cols).unwrap_or(NonZeroU16::MIN);
+    let mut parser = vt100::Parser::new(safe_rows, safe_cols, 0);
+    parser.process(raw);
+    parser.screen().contents()
+}
+
+/// Resolves whether a command or executable path exists on disk / `PATH` (including Windows user CLI dirs).
+pub fn resolve_program_path(program: &str) -> Option<PathBuf> {
+    engine_protocol::resolve_executable_path(program)
+}
+
+fn resolve_spawn_invocation(
+    program: &str,
+    args: &[String],
+) -> (String, Vec<String>, Option<PathBuf>) {
     #[cfg(windows)]
     {
-        if let Some(resolved) = find_windows_command(program) {
-            let is_batch = resolved
+        if let Some(resolved) = resolve_program_path(program) {
+            let parent_dir = resolved.parent().map(PathBuf::from);
+            let ext = resolved
                 .extension()
                 .and_then(|e| e.to_str())
-                .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
-            if is_batch {
+                .map(|s| s.to_ascii_lowercase());
+            if matches!(ext.as_deref(), Some("cmd" | "bat")) {
                 let comspec = std::env::var_os("ComSpec")
                     .or_else(|| std::env::var_os("COMSPEC"))
                     .map(PathBuf::from)
@@ -693,48 +799,31 @@ fn resolve_spawn_invocation(program: &str, args: &[String]) -> (String, Vec<Stri
                 wrapped.push("/c".into());
                 wrapped.push(resolved.to_string_lossy().into_owned());
                 wrapped.extend(args.iter().cloned());
-                return (comspec.to_string_lossy().into_owned(), wrapped);
+                return (comspec.to_string_lossy().into_owned(), wrapped, parent_dir);
             }
-            return (resolved.to_string_lossy().into_owned(), args.to_vec());
-        }
-    }
-    (program.to_string(), args.to_vec())
-}
-
-#[cfg(windows)]
-fn find_windows_command(program: &str) -> Option<PathBuf> {
-    let direct = PathBuf::from(program);
-    if direct.components().count() > 1 {
-        if crate::shells::is_real_executable(&direct) {
-            return Some(direct);
-        }
-        return None;
-    }
-
-    let path_var = std::env::var_os("PATH")?;
-    let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-    let exts: Vec<String> = pathext
-        .split(';')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .collect();
-
-    for dir in std::env::split_paths(&path_var) {
-        let exact = dir.join(program);
-        if crate::shells::is_real_executable(&exact) {
-            return Some(exact);
-        }
-        if direct.extension().is_none() {
-            for ext in &exts {
-                let with_ext = dir.join(format!("{program}{ext}"));
-                if crate::shells::is_real_executable(&with_ext) {
-                    return Some(with_ext);
-                }
+            if ext.as_deref() == Some("ps1") {
+                let ps = resolve_program_path("pwsh")
+                    .or_else(|| resolve_program_path("powershell"))
+                    .unwrap_or_else(|| {
+                        PathBuf::from(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
+                    });
+                let mut wrapped = Vec::with_capacity(args.len() + 4);
+                wrapped.push("-NoProfile".into());
+                wrapped.push("-ExecutionPolicy".into());
+                wrapped.push("Bypass".into());
+                wrapped.push("-File".into());
+                wrapped.push(resolved.to_string_lossy().into_owned());
+                wrapped.extend(args.iter().cloned());
+                return (ps.to_string_lossy().into_owned(), wrapped, parent_dir);
             }
+            return (
+                resolved.to_string_lossy().into_owned(),
+                args.to_vec(),
+                parent_dir,
+            );
         }
     }
-    None
+    (program.to_string(), args.to_vec(), None)
 }
 
 #[cfg(windows)]
@@ -887,5 +976,18 @@ mod tests {
 
         mgr.close_session(&info.id).expect("close session");
         assert!(mgr.list_sessions(None).is_empty());
+    }
+
+    #[test]
+    fn vt100_on_demand_screen_strips_ansi_and_cursor_rewrites() {
+        let rendered = render_vt100_screen(
+            b"\x1b[32mhello\x1b[0m\r\nspinner 1\rspinner 2\x1b[K",
+            80,
+            24,
+        );
+        assert!(rendered.contains("hello"));
+        assert!(rendered.contains("spinner 2"));
+        assert!(!rendered.contains("spinner 1"));
+        assert!(!rendered.contains('\x1b'));
     }
 }

@@ -5,35 +5,8 @@ use std::path::{Path, PathBuf};
 use engine_protocol::ShellOption;
 
 /// Returns whether `candidate` points to a real, non-zero-byte executable binary.
-///
-/// Rejects Microsoft Store app-execution alias stubs under `WindowsApps` because
-/// ConPTY `CreateProcessW` fails with access-denied errors on zero-byte reparse points.
 pub fn is_real_executable(candidate: &Path) -> bool {
-    #[cfg(windows)]
-    {
-        let lower = candidate.to_string_lossy().to_ascii_lowercase();
-        if lower.contains("\\microsoft\\windowsapps\\") || lower.contains("/microsoft/windowsapps/")
-        {
-            return false;
-        }
-    }
-
-    let Ok(meta) = std::fs::metadata(candidate) else {
-        return false;
-    };
-    if !meta.is_file() || meta.len() == 0 {
-        return false;
-    }
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if meta.permissions().mode() & 0o111 == 0 {
-            return false;
-        }
-    }
-
-    true
+    engine_protocol::is_real_executable(candidate)
 }
 
 fn find_in_path(binary_name: &str) -> Option<PathBuf> {

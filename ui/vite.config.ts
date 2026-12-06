@@ -1,8 +1,18 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
-import { svelte } from '@sveltejs/vite-plugin-svelte';
+import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, 'src')
+    }
+  },
   clearScreen: false,
   build: {
     rollupOptions: {
@@ -12,6 +22,7 @@ export default defineConfig({
             '@xterm/xterm',
             '@xterm/addon-fit',
             '@xterm/addon-search',
+            '@xterm/addon-unicode11',
             '@xterm/addon-web-links',
             '@xterm/addon-webgl'
           ],

@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 engine-core = { path = "../../crates/engine-core" }
 engine-ipc = { path = "../../crates/engine-ipc" }
+engine-platform = { path = "../../crates/engine-platform" }
 engine-protocol = { path = "../../crates/engine-protocol" }
 engine-store = { path = "../../crates/engine-store" }
 mimalloc.workspace = true

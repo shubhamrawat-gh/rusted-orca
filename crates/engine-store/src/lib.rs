@@ -1,10 +1,20 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod redacted;
+pub mod secrets;
+
+use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use engine_protocol::{AgentPreset, ProjectInfo};
 use parking_lot::Mutex;
+pub use redacted::RedactedString;
 use rusqlite::{params, Connection, OptionalExtension};
+pub use secrets::{
+    cleanup_sealed_secret, default_protection_label, seal_secret, seal_secret_for_key,
+    unseal_secret, ProviderSecretStatus,
+};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
@@ -42,6 +52,7 @@ pub struct KeybindingsConfig {
     pub open_settings: String,
     pub toggle_git: String,
     pub toggle_files: String,
+    pub dictation: String,
 }
 
 impl Default for KeybindingsConfig {
@@ -56,8 +67,190 @@ impl Default for KeybindingsConfig {
             open_settings: "Mod+,".into(),
             toggle_git: "Mod+Shift+G".into(),
             toggle_files: "Mod+Shift+B".into(),
+            dictation: "Alt+Space".into(),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentsConfig {
+    pub default_surface: String,
+    pub default_agent: String,
+    pub disabled_agents: Vec<String>,
+    pub permission_default: String,
+    pub permission_overrides: BTreeMap<String, String>,
+    pub cmd_overrides: BTreeMap<String, String>,
+    pub default_args: BTreeMap<String, String>,
+    pub default_env: BTreeMap<String, BTreeMap<String, String>>,
+    pub status_hooks_enabled: bool,
+    pub check_cli_updates: bool,
+    pub claude_subagent_navigation: bool,
+    pub workspace_trust_enabled: bool,
+    pub codex_share_history: bool,
+    pub codex_terminal_isolation: bool,
+    pub codex_shared_server_warning: bool,
+    pub auto_generate_tab_titles: bool,
+    pub delete_agent_history_with_workspace: bool,
+    pub computer_awake_mode: String,
+    pub prompt_cache_timer_enabled: bool,
+    pub prompt_cache_ttl_ms: u64,
+    pub local_runtime: String,
+    pub wsl_distro: Option<String>,
+}
+
+impl Default for AgentsConfig {
+    fn default() -> Self {
+        Self {
+            default_surface: "terminal".into(),
+            default_agent: "auto".into(),
+            disabled_agents: Vec::new(),
+            permission_default: "ask".into(),
+            permission_overrides: BTreeMap::new(),
+            cmd_overrides: BTreeMap::new(),
+            default_args: BTreeMap::new(),
+            default_env: BTreeMap::new(),
+            status_hooks_enabled: true,
+            check_cli_updates: true,
+            claude_subagent_navigation: true,
+            workspace_trust_enabled: true,
+            codex_share_history: false,
+            codex_terminal_isolation: true,
+            codex_shared_server_warning: true,
+            auto_generate_tab_titles: true,
+            delete_agent_history_with_workspace: false,
+            computer_awake_mode: "off".into(),
+            prompt_cache_timer_enabled: false,
+            prompt_cache_ttl_ms: 300_000,
+            local_runtime: "windows-host".into(),
+            wsl_distro: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AccountsConfig {
+    pub automatic_switching: bool,
+    pub local_runtime: String,
+    pub wsl_distro: Option<String>,
+    pub provider_order: BTreeMap<String, Vec<String>>,
+    pub active_managed_ids: BTreeMap<String, String>,
+    pub managed_display_names: BTreeMap<String, BTreeMap<String, String>>,
+    pub claude_usage_polling: bool,
+    pub claude_switch_running_sessions: String,
+    pub gemini_cli_oauth_enabled: bool,
+    pub minimax_endpoint: String,
+    pub minimax_group_id: String,
+    pub minimax_usage_models: String,
+    pub opencode_workspace_id: String,
+    pub zcode_plan_site: String,
+}
+
+impl Default for AccountsConfig {
+    fn default() -> Self {
+        Self {
+            automatic_switching: false,
+            local_runtime: "auto".into(),
+            wsl_distro: None,
+            provider_order: BTreeMap::new(),
+            active_managed_ids: BTreeMap::new(),
+            managed_display_names: BTreeMap::new(),
+            claude_usage_polling: true,
+            claude_switch_running_sessions: "ask".into(),
+            gemini_cli_oauth_enabled: false,
+            minimax_endpoint: "overseas".into(),
+            minimax_group_id: String::new(),
+            minimax_usage_models: String::new(),
+            opencode_workspace_id: String::new(),
+            zcode_plan_site: "zai".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OrchestrationConfig {
+    pub nested_worker_max_depth: u32,
+    pub worker_auto_release_enabled: bool,
+    pub coordinator_approvals_enabled: bool,
+}
+
+impl Default for OrchestrationConfig {
+    fn default() -> Self {
+        Self {
+            nested_worker_max_depth: 4,
+            worker_auto_release_enabled: true,
+            coordinator_approvals_enabled: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct VoiceDictationTerm {
+    pub term: String,
+    pub heard_as: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoiceConfig {
+    pub enabled: bool,
+    pub mode: String,
+    pub model_source: String,
+    pub stt_model: String,
+    pub dictation_language: String,
+    pub microphone_device_id: Option<String>,
+    pub microphone_device_label: Option<String>,
+    pub stop_after_silence_seconds: Option<u32>,
+    pub remove_filler_words: bool,
+    pub dictation_repo_name_hint: bool,
+    pub dictation_terms: Vec<VoiceDictationTerm>,
+    pub ai_cleanup: bool,
+    pub ai_cleanup_agent: Option<String>,
+    pub ai_cleanup_consent_agent: Option<String>,
+    pub ai_cleanup_instructions: String,
+    pub dictation_correction_word: String,
+    pub speech_gpu: String,
+    pub unload_model_after_minutes: Option<i32>,
+    pub openai_compatible_base_url: String,
+    pub openai_compatible_model: String,
+}
+
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            mode: "auto".into(),
+            model_source: "local".into(),
+            stt_model: "parakeet-tdt-0.6b-v3-int8".into(),
+            dictation_language: "auto".into(),
+            microphone_device_id: None,
+            microphone_device_label: None,
+            stop_after_silence_seconds: Some(60),
+            remove_filler_words: true,
+            dictation_repo_name_hint: true,
+            dictation_terms: Vec::new(),
+            ai_cleanup: false,
+            ai_cleanup_agent: Some("claude".into()),
+            ai_cleanup_consent_agent: None,
+            ai_cleanup_instructions: String::new(),
+            dictation_correction_word: "scratch that".into(),
+            speech_gpu: "auto".into(),
+            unload_model_after_minutes: Some(15),
+            openai_compatible_base_url: String::new(),
+            openai_compatible_model: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct OnboardingConfig {
+    pub completed_steps: Vec<String>,
+    pub dismissed_sidebar_prompt: bool,
+    pub workspace_setup_script: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +264,11 @@ pub struct AppConfig {
     pub default_shell: Option<String>,
     pub keybindings: KeybindingsConfig,
     pub agent_presets: Vec<AgentPreset>,
+    pub agents: AgentsConfig,
+    pub accounts: AccountsConfig,
+    pub orchestration: OrchestrationConfig,
+    pub voice: VoiceConfig,
+    pub onboarding: OnboardingConfig,
 }
 
 impl Default for AppConfig {
@@ -84,6 +282,11 @@ impl Default for AppConfig {
             default_shell: None,
             keybindings: KeybindingsConfig::default(),
             agent_presets: Vec::new(),
+            agents: AgentsConfig::default(),
+            accounts: AccountsConfig::default(),
+            orchestration: OrchestrationConfig::default(),
+            voice: VoiceConfig::default(),
+            onboarding: OnboardingConfig::default(),
         }
     }
 }
@@ -115,8 +318,23 @@ pub fn save_config(path: &Path, cfg: &AppConfig) -> Result<(), StoreError> {
         std::fs::create_dir_all(parent)?;
     }
     let text = toml::to_string_pretty(cfg)?;
-    std::fs::write(path, text)?;
-    Ok(())
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("config.toml");
+    let tmp_path = path.with_file_name(format!(".{file_name}.tmp.{}", Uuid::new_v4()));
+    let write_result = (|| -> Result<(), StoreError> {
+        let mut tmp_file = std::fs::File::create(&tmp_path)?;
+        tmp_file.write_all(text.as_bytes())?;
+        tmp_file.sync_all()?;
+        drop(tmp_file);
+        std::fs::rename(&tmp_path, path)?;
+        Ok(())
+    })();
+    if write_result.is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+    }
+    write_result
 }
 
 fn init_schema(conn: &Connection) -> Result<(), StoreError> {
@@ -125,7 +343,8 @@ fn init_schema(conn: &Connection) -> Result<(), StoreError> {
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             path TEXT NOT NULL UNIQUE,
-            last_opened_ms INTEGER NOT NULL
+            last_opened_ms INTEGER NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'git'
         );
         CREATE TABLE IF NOT EXISTS worktree_meta (
             id TEXT PRIMARY KEY,
@@ -137,8 +356,35 @@ fn init_schema(conn: &Connection) -> Result<(), StoreError> {
         CREATE TABLE IF NOT EXISTS layouts (
             worktree_id TEXT PRIMARY KEY,
             layout_json TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS provider_secrets (
+            secret_key TEXT PRIMARY KEY,
+            stored_value TEXT NOT NULL,
+            protection TEXT NOT NULL,
+            hint TEXT NOT NULL,
+            updated_ms INTEGER NOT NULL
         );",
     )?;
+    ensure_projects_kind_column(conn)?;
+    Ok(())
+}
+
+fn ensure_projects_kind_column(conn: &Connection) -> Result<(), StoreError> {
+    let mut stmt = conn.prepare("PRAGMA table_info(projects)")?;
+    let cols = stmt.query_map([], |row| row.get::<_, String>(1))?;
+    let mut has_kind = false;
+    for col in cols {
+        if col?.eq_ignore_ascii_case("kind") {
+            has_kind = true;
+            break;
+        }
+    }
+    if !has_kind {
+        conn.execute(
+            "ALTER TABLE projects ADD COLUMN kind TEXT NOT NULL DEFAULT 'git'",
+            [],
+        )?;
+    }
     Ok(())
 }
 
@@ -193,20 +439,23 @@ impl StateStore {
         &self,
         name: &str,
         path: &str,
+        kind: &str,
         now_ms: i64,
     ) -> Result<ProjectInfo, StoreError> {
         let conn = self.conn.lock();
         let new_id = Uuid::new_v4().to_string();
+        let norm_kind = if kind == "folder" { "folder" } else { "git" };
         conn.execute(
-            "INSERT INTO projects (id, name, path, last_opened_ms)
-             VALUES (?1, ?2, ?3, ?4)
+            "INSERT INTO projects (id, name, path, kind, last_opened_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT(path) DO UPDATE SET
                name = excluded.name,
+               kind = excluded.kind,
                last_opened_ms = excluded.last_opened_ms",
-            params![new_id, name, path, now_ms],
+            params![new_id, name, path, norm_kind, now_ms],
         )?;
         let project = conn.query_row(
-            "SELECT id, name, path, last_opened_ms FROM projects WHERE path = ?1",
+            "SELECT id, name, path, last_opened_ms, kind FROM projects WHERE path = ?1",
             params![path],
             |row| {
                 Ok(ProjectInfo {
@@ -214,6 +463,7 @@ impl StateStore {
                     name: row.get(1)?,
                     path: row.get(2)?,
                     last_opened_ms: row.get(3)?,
+                    kind: row.get(4)?,
                 })
             },
         )?;
@@ -223,7 +473,7 @@ impl StateStore {
     pub fn list_projects(&self) -> Result<Vec<ProjectInfo>, StoreError> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
-            "SELECT id, name, path, last_opened_ms
+            "SELECT id, name, path, last_opened_ms, kind
              FROM projects
              ORDER BY last_opened_ms DESC, name ASC",
         )?;
@@ -233,6 +483,7 @@ impl StateStore {
                 name: row.get(1)?,
                 path: row.get(2)?,
                 last_opened_ms: row.get(3)?,
+                kind: row.get(4)?,
             })
         })?;
         let mut out = Vec::new();
@@ -245,7 +496,7 @@ impl StateStore {
     pub fn get_project(&self, project_id: &str) -> Result<Option<ProjectInfo>, StoreError> {
         let conn = self.conn.lock();
         conn.query_row(
-            "SELECT id, name, path, last_opened_ms FROM projects WHERE id = ?1",
+            "SELECT id, name, path, last_opened_ms, kind FROM projects WHERE id = ?1",
             params![project_id],
             |row| {
                 Ok(ProjectInfo {
@@ -253,6 +504,7 @@ impl StateStore {
                     name: row.get(1)?,
                     path: row.get(2)?,
                     last_opened_ms: row.get(3)?,
+                    kind: row.get(4)?,
                 })
             },
         )
@@ -403,6 +655,115 @@ impl StateStore {
         }
         Ok(map)
     }
+
+    pub fn set_provider_secret(
+        &self,
+        key: &str,
+        plaintext: &str,
+        now_ms: i64,
+    ) -> Result<ProviderSecretStatus, StoreError> {
+        let sealed = seal_secret_for_key(key, plaintext);
+        let prev_stored: Option<String> = {
+            let conn = self.conn.lock();
+            let prev: Option<String> = conn
+                .query_row(
+                    "SELECT stored_value FROM provider_secrets WHERE secret_key = ?1",
+                    params![key],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            conn.execute(
+                "INSERT INTO provider_secrets (secret_key, stored_value, protection, hint, updated_ms)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(secret_key) DO UPDATE SET
+                   stored_value = excluded.stored_value,
+                   protection = excluded.protection,
+                   hint = excluded.hint,
+                   updated_ms = excluded.updated_ms",
+                params![
+                    key,
+                    sealed.stored_value,
+                    sealed.protection,
+                    sealed.hint,
+                    now_ms
+                ],
+            )?;
+            prev
+        };
+        if let Some(prev) = prev_stored {
+            if prev.starts_with("keyring:") && prev != sealed.stored_value {
+                cleanup_sealed_secret(&prev);
+            }
+        }
+        Ok(ProviderSecretStatus {
+            key: key.to_string(),
+            configured: true,
+            hint: Some(sealed.hint),
+            protection: sealed.protection,
+        })
+    }
+
+    pub fn get_provider_secret(&self, key: &str) -> Result<Option<String>, StoreError> {
+        let raw: Option<String> = {
+            let conn = self.conn.lock();
+            conn.query_row(
+                "SELECT stored_value FROM provider_secrets WHERE secret_key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()?
+        };
+        Ok(raw.and_then(|s| unseal_secret(&s)))
+    }
+
+    pub fn get_provider_secret_redacted(
+        &self,
+        key: &str,
+    ) -> Result<Option<RedactedString>, StoreError> {
+        Ok(self.get_provider_secret(key)?.map(RedactedString::new))
+    }
+
+    pub fn delete_provider_secret(&self, key: &str) -> Result<bool, StoreError> {
+        let (prev_stored, deleted) = {
+            let conn = self.conn.lock();
+            let prev: Option<String> = conn
+                .query_row(
+                    "SELECT stored_value FROM provider_secrets WHERE secret_key = ?1",
+                    params![key],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            let deleted = conn.execute(
+                "DELETE FROM provider_secrets WHERE secret_key = ?1",
+                params![key],
+            )?;
+            (prev, deleted)
+        };
+        if let Some(prev) = prev_stored {
+            cleanup_sealed_secret(&prev);
+        }
+        Ok(deleted > 0)
+    }
+
+    pub fn list_provider_secret_statuses(&self) -> Result<Vec<ProviderSecretStatus>, StoreError> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT secret_key, hint, protection FROM provider_secrets ORDER BY secret_key ASC",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok(ProviderSecretStatus {
+                key: row.get(0)?,
+                configured: true,
+                hint: Some(row.get(1)?),
+                protection: row.get(2)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for item in rows {
+            out.push(item?);
+        }
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -429,19 +790,21 @@ mod tests {
     fn persists_recent_first_projects_and_worktree_labels() {
         let store = StateStore::open_in_memory().expect("in-memory store");
         let p1 = store
-            .upsert_project("alpha", "/repos/alpha", 100)
+            .upsert_project("alpha", "/repos/alpha", "git", 100)
             .expect("p1");
         let p2 = store
-            .upsert_project("beta", "/repos/beta", 200)
+            .upsert_project("beta", "/repos/beta", "folder", 200)
             .expect("p2");
 
         let ordered = store.list_projects().expect("list projects");
         assert_eq!(ordered[0].id, p2.id);
+        assert_eq!(ordered[0].kind, "folder");
         assert_eq!(ordered[1].id, p1.id);
+        assert_eq!(ordered[1].kind, "git");
 
         // Re-opening alpha bumps it to first.
         let p1_again = store
-            .upsert_project("alpha", "/repos/alpha", 300)
+            .upsert_project("alpha", "/repos/alpha", "git", 300)
             .expect("reopen p1");
         assert_eq!(p1_again.id, p1.id);
         let ordered = store.list_projects().expect("list projects again");
@@ -475,5 +838,35 @@ mod tests {
             .expect("meta gone")
             .is_none());
         assert!(store.get_layout(&wt.id).expect("layout cleaned").is_none());
+    }
+
+    #[test]
+    fn provider_secret_store_round_trips_and_cleans_up() {
+        let store = StateStore::open_in_memory().expect("in-memory store");
+        let status = store
+            .set_provider_secret("openai_api_key", "sk-keel-native-dpapi-9999", 100)
+            .expect("set provider secret");
+        assert!(status.configured);
+        #[cfg(windows)]
+        assert_eq!(status.protection, "dpapi");
+        assert_eq!(
+            store
+                .get_provider_secret("openai_api_key")
+                .expect("get secret")
+                .as_deref(),
+            Some("sk-keel-native-dpapi-9999")
+        );
+        let redacted = store
+            .get_provider_secret_redacted("openai_api_key")
+            .expect("get redacted")
+            .expect("present");
+        assert_eq!(format!("{redacted:?}"), "[REDACTED]");
+        assert!(store
+            .delete_provider_secret("openai_api_key")
+            .expect("delete"));
+        assert!(store
+            .get_provider_secret("openai_api_key")
+            .expect("gone")
+            .is_none());
     }
 }
