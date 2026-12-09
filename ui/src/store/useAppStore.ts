@@ -29,8 +29,10 @@ import type {
   GitFileChange,
   GitWorktreeDetails,
   HudSnapshot,
+  LaunchMode,
   ProjectInfo,
   ShellOption,
+  TerminalDiagnostics,
   TerminalSessionInfo,
   WorktreeInfo
 } from '../lib/types';
@@ -42,9 +44,30 @@ export type ActiveModal =
   | 'add-repo'
   | 'create-worktree'
   | 'agent-prompt'
+  | 'terminal-diagnostics'
   | 'fan-out'
   | 'force-delete'
   | 'discard-file';
+
+export interface LaunchAgentOptions {
+  presetId: string;
+  prompt?: string | null;
+  resume?: boolean;
+  yolo?: boolean;
+  launchMode?: LaunchMode | null;
+  splitTargetPaneId?: string | null;
+  splitDirection?: SplitDirection;
+}
+
+export interface SessionLaunchMeta {
+  kind: 'agent' | 'shell';
+  presetId?: string;
+  prompt?: string | null;
+  resume?: boolean;
+  yolo?: boolean;
+  launchMode?: LaunchMode | null;
+  shellId?: string | null;
+}
 
 export type CenterMode = 'terminals' | 'editor' | 'diff';
 export type InspectorTab = 'git' | 'files';
@@ -64,6 +87,9 @@ const DEFAULT_CONFIG: AppConfig = {
   scrollback_cap_bytes: 4 * 1024 * 1024,
   notifications_muted: false,
   default_shell: null,
+  terminal_right_click_action: 'menu',
+  terminal_copy_on_select: false,
+  terminal_confirm_multiline_paste: true,
   keybindings: {
     command_palette: 'Mod+K',
     new_tab: 'Mod+T',
@@ -274,6 +300,12 @@ export interface AppState {
   pendingDiscardChange: { change: GitFileChange; isUntracked: boolean } | null;
   focusFlashPaneId: string | null;
   renamingWorktreeId: string | null;
+  diagnosticsSessionId: string | null;
+  diagnosticsBySession: Record<string, TerminalDiagnostics>;
+  terminalRendererBySession: Record<string, 'webgl' | 'dom'>;
+  mouseReportingBySession: Record<string, boolean>;
+  measuredPaneSizeBySession: Record<string, { cols: number; rows: number }>;
+  launchMetaBySession: Record<string, SessionLaunchMeta>;
 
   gitDetails: GitWorktreeDetails | null;
   gitBusy: boolean;
@@ -321,9 +353,27 @@ export interface AppState {
   deleteWorktree: (worktreeId: string, force?: boolean) => Promise<void>;
 
   spawnNewTab: (shellId?: string | null) => Promise<void>;
-  triggerAgentPreset: (presetId: string) => void;
+  triggerAgentPreset: (
+    presetId: string,
+    opts?: {
+      openPromptModal?: boolean;
+      splitTargetPaneId?: string | null;
+      splitDirection?: SplitDirection;
+      resume?: boolean;
+      yolo?: boolean;
+    }
+  ) => void;
   installAgentCli: (presetId: string) => Promise<void>;
-  launchAgent: (presetId: string, prompt?: string | null) => Promise<void>;
+  launchAgent: (
+    presetIdOrOpts: string | LaunchAgentOptions,
+    prompt?: string | null
+  ) => Promise<void>;
+  retryFailedSession: (sessionId: string, opts?: { clearCodexSlot?: boolean }) => Promise<void>;
+  openPlainShellFromFailure: (sessionId: string) => Promise<void>;
+  openTerminalDiagnostics: (sessionId?: string | null) => Promise<void>;
+  setTerminalRenderer: (sessionId: string, renderer: 'webgl' | 'dom') => void;
+  setSessionMouseReporting: (sessionId: string, active: boolean) => void;
+  setMeasuredPaneSize: (sessionId: string, cols: number, rows: number) => void;
   fanOutAgents: (projectId: string, presetIds: string[], prompt: string, baseRef: string | null) => Promise<void>;
   setShowFanOutActive: (active: boolean) => void;
   splitPaneInActiveTab: (targetPaneId: string, direction: SplitDirection) => Promise<void>;
@@ -459,6 +509,12 @@ export const useAppStore = create<AppState>((set, get) => {
     pendingDiscardChange: null,
     focusFlashPaneId: null,
     renamingWorktreeId: null,
+    diagnosticsSessionId: null,
+    diagnosticsBySession: {},
+    terminalRendererBySession: {},
+    mouseReportingBySession: {},
+    measuredPaneSizeBySession: {},
+    launchMetaBySession: {},
 
     gitDetails: null,
     gitBusy: false,
@@ -817,20 +873,75 @@ export const useAppStore = create<AppState>((set, get) => {
     spawnNewTab: async (shellIdOverride) => {
       const state = get();
       const wtKey = state.activeWorktreeId ?? 'default';
+      const activeLayout = state.layoutsByWorktree[wtKey];
+      const activeTab = activeLayout?.tabs.find((t) => t.id === activeLayout.activeTabId) ?? activeLayout?.tabs[0];
+      const focusedSess = activeTab
+        ? collectPaneRects(activeTab.root).find((r) => r.paneId === activeTab.focusedPaneId)?.sessionId
+        : undefined;
+      const measured =
+        (focusedSess ? state.measuredPaneSizeBySession[focusedSess] : undefined) ?? {
+          cols: 100,
+          rows: 30
+        };
+      const meta: SessionLaunchMeta = { kind: 'shell', shellId: shellIdOverride ?? (state.selectedShellId || null) };
       try {
         const created = await engineClient.createTerminal({
           worktreeId: state.activeWorktreeId,
-          shellId: shellIdOverride ?? (state.selectedShellId || null),
-          cols: 100,
-          rows: 30
+          shellId: meta.shellId,
+          cols: measured.cols,
+          rows: measured.rows
         });
-        appendSessionTab(wtKey, created, 'Shell');
+        appendSessionTab(wtKey, created, 'Shell', {
+          launchMetaBySession: { ...get().launchMetaBySession, [created.id]: meta }
+        });
       } catch (err) {
-        set({ lastError: err instanceof Error ? err.message : String(err) });
+        const msg = err instanceof Error ? err.message : String(err);
+        const failId = `failed-${Date.now()}`;
+        const failedSession: TerminalSessionInfo = {
+          id: failId,
+          worktree_id: wtKey,
+          title: 'Shell (Failed)',
+          shell: meta.shellId ?? 'shell',
+          cols: measured.cols,
+          rows: measured.rows,
+          buffer_bytes: 0,
+          buffer_capacity: 0,
+          agent_preset: null,
+          agent_status: 'exited',
+          exit_code: null
+        };
+        const wt = state.worktrees.find((w) => w.id === state.activeWorktreeId);
+        const failDiag: TerminalDiagnostics = {
+          session_id: failId,
+          worktree_id: wtKey,
+          title: 'Shell (Failed)',
+          launch_mode: 'direct',
+          program: meta.shellId ?? 'auto',
+          resolved_command: meta.shellId ?? 'auto',
+          args: [],
+          cwd: wt?.path ?? '',
+          final_env_keys: [],
+          cols: measured.cols,
+          rows: measured.rows,
+          bytes_in: 0,
+          bytes_out: 0,
+          last_resize: null,
+          last_queries: [],
+          exit_code: null,
+          spawn_error: msg,
+          last_output_lines: [],
+          exited_early: true,
+          uptime_ms: 0
+        };
+        appendSessionTab(wtKey, failedSession, 'Shell', {
+          lastError: msg,
+          launchMetaBySession: { ...get().launchMetaBySession, [failId]: meta },
+          diagnosticsBySession: { ...get().diagnosticsBySession, [failId]: failDiag }
+        });
       }
     },
 
-    triggerAgentPreset: (presetId) => {
+    triggerAgentPreset: (presetId, opts) => {
       const state = get();
       const preset = state.presets.find((p) => p.id === presetId);
       if (!preset) return;
@@ -851,11 +962,17 @@ export const useAppStore = create<AppState>((set, get) => {
         });
         return;
       }
-      if (preset.prompt_mode === 'none') {
-        void state.launchAgent(preset.id);
-      } else {
+      if (opts?.openPromptModal) {
         state.openModal('agent-prompt', preset.id);
+        return;
       }
+      void state.launchAgent({
+        presetId: preset.id,
+        resume: opts?.resume,
+        yolo: opts?.yolo,
+        splitTargetPaneId: opts?.splitTargetPaneId,
+        splitDirection: opts?.splitDirection
+      });
     },
 
     installAgentCli: async (presetId) => {
@@ -883,25 +1000,254 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     },
 
-    launchAgent: async (presetId, prompt) => {
+    launchAgent: async (presetIdOrOpts, promptLegacy) => {
+      const opts: LaunchAgentOptions =
+        typeof presetIdOrOpts === 'string'
+          ? { presetId: presetIdOrOpts, prompt: promptLegacy ?? null }
+          : presetIdOrOpts;
       const state = get();
       const wtId = state.activeWorktreeId ?? 'default';
+      const preset = state.presets.find((p) => p.id === opts.presetId);
+      const wt = state.worktrees.find((w) => w.id === state.activeWorktreeId);
+      const activeLayout = state.layoutsByWorktree[wtId];
+      const activeTab = activeLayout?.tabs.find((t) => t.id === activeLayout.activeTabId) ?? activeLayout?.tabs[0];
+      const focusedSess = activeTab
+        ? collectPaneRects(activeTab.root).find((r) => r.paneId === activeTab.focusedPaneId)?.sessionId
+        : undefined;
+      const measured =
+        (focusedSess ? state.measuredPaneSizeBySession[focusedSess] : undefined) ?? {
+          cols: 100,
+          rows: 30
+        };
+      const launchMeta: SessionLaunchMeta = {
+        kind: 'agent',
+        presetId: opts.presetId,
+        prompt: opts.prompt && opts.prompt.trim().length > 0 ? opts.prompt.trim() : null,
+        resume: Boolean(opts.resume),
+        yolo: Boolean(opts.yolo),
+        launchMode: opts.launchMode ?? preset?.launch_mode ?? null
+      };
+
+      const attachIntoWorkspace = (created: TerminalSessionInfo, extraState?: Partial<AppState>) => {
+        const latest = get();
+        const layout = latest.layoutsByWorktree[wtId];
+        const tab = layout?.tabs.find((t) => t.id === layout.activeTabId) ?? layout?.tabs[0];
+        const splitTarget =
+          opts.splitTargetPaneId === 'focused'
+            ? tab?.focusedPaneId ?? null
+            : opts.splitTargetPaneId ?? null;
+        if (splitTarget && tab && layout) {
+          const sessions = latest.sessions.some((s) => s.id === created.id)
+            ? latest.sessions
+            : [...latest.sessions, created];
+          const newPaneId = nextLayoutId('pane');
+          const nextRoot = splitPane(
+            tab.root,
+            splitTarget,
+            opts.splitDirection ?? 'horizontal',
+            created.id,
+            newPaneId
+          );
+          const nextTabs = layout.tabs.map((t) =>
+            t.id === tab.id ? { ...t, root: nextRoot, focusedPaneId: newPaneId } : t
+          );
+          set({
+            sessions,
+            activeView: 'terminal',
+            centerMode: 'terminals',
+            showFanOutActive: false,
+            focusFlashPaneId: newPaneId,
+            activeModal: 'none',
+            lastError: null,
+            ...extraState
+          });
+          setLayout(wtId, { tabs: nextTabs, activeTabId: tab.id, zoomedPaneId: null });
+        } else {
+          appendSessionTab(wtId, created, preset?.name ?? opts.presetId, {
+            activeModal: 'none',
+            lastError: null,
+            ...extraState
+          });
+        }
+      };
+
       try {
         const created = await engineClient.launchAgent({
           worktreeId: wtId,
-          presetId,
-          prompt: prompt && prompt.trim().length > 0 ? prompt.trim() : null,
-          cols: 100,
-          rows: 30
+          presetId: opts.presetId,
+          prompt: launchMeta.prompt ?? null,
+          resume: launchMeta.resume,
+          yolo: launchMeta.yolo,
+          launchMode: launchMeta.launchMode,
+          cols: measured.cols,
+          rows: measured.rows
         });
-        appendSessionTab(wtId, created, presetId, {
-          activeModal: 'none',
-          lastError: null
+        attachIntoWorkspace(created, {
+          launchMetaBySession: { ...get().launchMetaBySession, [created.id]: launchMeta }
         });
       } catch (err) {
-        set({ lastError: err instanceof Error ? err.message : String(err) });
+        const msg = err instanceof Error ? err.message : String(err);
+        const failId = `failed-${Date.now()}`;
+        const failedTitle = `${preset?.name ?? opts.presetId} (Error)`;
+        const failedSession: TerminalSessionInfo = {
+          id: failId,
+          worktree_id: wtId,
+          title: failedTitle,
+          shell: preset?.command ?? opts.presetId,
+          cols: measured.cols,
+          rows: measured.rows,
+          buffer_bytes: 0,
+          buffer_capacity: 0,
+          agent_preset: opts.presetId,
+          agent_status: 'exited',
+          exit_code: null,
+          launch_mode: launchMeta.launchMode,
+          resolved_command: preset?.command ?? opts.presetId
+        };
+        const failDiag: TerminalDiagnostics = {
+          session_id: failId,
+          worktree_id: wtId,
+          title: failedTitle,
+          launch_mode: launchMeta.launchMode ?? 'via-shell',
+          program: preset?.command ?? opts.presetId,
+          resolved_command: preset?.command ?? opts.presetId,
+          args: preset?.args ?? [],
+          cwd: wt?.path ?? '',
+          final_env_keys: [],
+          cols: measured.cols,
+          rows: measured.rows,
+          bytes_in: 0,
+          bytes_out: 0,
+          last_resize: null,
+          last_queries: [],
+          exit_code: null,
+          spawn_error: msg,
+          last_output_lines: [],
+          exited_early: true,
+          uptime_ms: 0
+        };
+        attachIntoWorkspace(failedSession, {
+          lastError: msg,
+          launchMetaBySession: { ...get().launchMetaBySession, [failId]: launchMeta },
+          diagnosticsBySession: { ...get().diagnosticsBySession, [failId]: failDiag }
+        });
       }
     },
+
+    retryFailedSession: async (sessionId, opts) => {
+      const state = get();
+      const meta = state.launchMetaBySession[sessionId];
+      const sess = state.sessions.find((s) => s.id === sessionId);
+      if (opts?.clearCodexSlot) {
+        try {
+          await engineClient.selectManagedAccount('codex', null);
+          const cfg = await engineClient.getConfig();
+          set({ config: cfg });
+        } catch {
+          // Non-fatal fallback; retry continues anyway.
+        }
+      }
+      // Close the dead/failed pane cleanly before spawning the fresh attempt.
+      const wtKey = sess?.worktree_id ?? state.activeWorktreeId ?? 'default';
+      const layout = state.layoutsByWorktree[wtKey];
+      const targetTab = layout?.tabs.find((t) => collectSessionIds(t.root).includes(sessionId));
+      const targetPane = targetTab
+        ? collectPaneRects(targetTab.root).find((p) => p.sessionId === sessionId)
+        : undefined;
+      if (targetPane) {
+        await get().closeTargetPane(targetPane.paneId);
+      } else {
+        set((s) => ({ sessions: s.sessions.filter((x) => x.id !== sessionId) }));
+        void engineClient.closeTerminal(sessionId).catch(() => {});
+      }
+
+      if (meta?.kind === 'agent' && meta.presetId) {
+        await get().launchAgent({
+          presetId: meta.presetId,
+          prompt: meta.prompt,
+          resume: meta.resume,
+          yolo: meta.yolo,
+          launchMode: meta.launchMode
+        });
+      } else if (sess?.agent_preset) {
+        await get().launchAgent({ presetId: sess.agent_preset });
+      } else {
+        await get().spawnNewTab(meta?.shellId ?? null);
+      }
+    },
+
+    openPlainShellFromFailure: async (sessionId) => {
+      const sess = get().sessions.find((s) => s.id === sessionId);
+      const wtId = sess?.worktree_id ?? get().activeWorktreeId;
+      if (wtId && wtId !== get().activeWorktreeId) {
+        await get().selectWorktree(wtId, false);
+      }
+      await get().spawnNewTab(null);
+    },
+
+    openTerminalDiagnostics: async (sessionId) => {
+      const state = get();
+      const wtKey = state.activeWorktreeId ?? 'default';
+      const layout = state.layoutsByWorktree[wtKey];
+      const activeTab = layout?.tabs.find((t) => t.id === layout.activeTabId) ?? layout?.tabs[0];
+      const focusedSess = activeTab
+        ? collectPaneRects(activeTab.root).find((r) => r.paneId === activeTab.focusedPaneId)?.sessionId
+        : undefined;
+      const targetId = sessionId ?? focusedSess ?? state.sessions[0]?.id ?? null;
+      if (!targetId) {
+        toast.message('No active terminal session to inspect.');
+        return;
+      }
+      if (!targetId.startsWith('failed-')) {
+        try {
+          const live = await engineClient.terminalDiagnostics(targetId);
+          const renderer = get().terminalRendererBySession[targetId];
+          set((s) => ({
+            diagnosticsSessionId: targetId,
+            activeModal: 'terminal-diagnostics',
+            diagnosticsBySession: {
+              ...s.diagnosticsBySession,
+              [targetId]: { ...live, renderer }
+            }
+          }));
+          return;
+        } catch {
+          // Fall back to cached diagnostics if session already closed in PTY manager.
+        }
+      }
+      set({
+        diagnosticsSessionId: targetId,
+        activeModal: 'terminal-diagnostics'
+      });
+    },
+
+    setTerminalRenderer: (sessionId, renderer) =>
+      set((s) => {
+        if (s.terminalRendererBySession[sessionId] === renderer) return s;
+        return {
+          terminalRendererBySession: { ...s.terminalRendererBySession, [sessionId]: renderer }
+        };
+      }),
+
+    setSessionMouseReporting: (sessionId, active) =>
+      set((s) => {
+        if (Boolean(s.mouseReportingBySession[sessionId]) === active) return s;
+        return {
+          mouseReportingBySession: { ...s.mouseReportingBySession, [sessionId]: active }
+        };
+      }),
+
+    setMeasuredPaneSize: (sessionId, cols, rows) =>
+      set((s) => {
+        const prev = s.measuredPaneSizeBySession[sessionId];
+        if (prev && prev.cols === cols && prev.rows === rows) return s;
+        return {
+          measuredPaneSizeBySession: {
+            ...s.measuredPaneSizeBySession,
+            [sessionId]: { cols: Math.max(20, cols), rows: Math.max(5, rows) }
+          }
+        };
+      }),
 
     fanOutAgents: async (projectId, presetIds, prompt, baseRef) => {
       try {
@@ -1471,8 +1817,23 @@ export function subscribeEngineEvents(): () => void {
           useAppStore.setState({ sessions: nextSessions });
         }
       } else if (ev.kind === 'session_closed') {
-        const nextSessions = state.sessions.filter((s) => s.id !== ev.session_id);
-        useAppStore.setState({ sessions: nextSessions });
+        const existingSess = state.sessions.find((s) => s.id === ev.session_id);
+        const isFailureOrEarly =
+          Boolean(ev.diagnostics?.exited_early) ||
+          Boolean(ev.diagnostics?.spawn_error) ||
+          (ev.exit_code !== null && ev.exit_code !== 0) ||
+          Boolean(existingSess?.agent_preset && (ev.diagnostics?.uptime_ms ?? 0) < 3000);
+
+        const nextDiags = ev.diagnostics
+          ? {
+              ...state.diagnosticsBySession,
+              [ev.session_id]: {
+                ...ev.diagnostics,
+                renderer: state.terminalRendererBySession[ev.session_id]
+              }
+            }
+          : state.diagnosticsBySession;
+
         const installMeta = installingSessions.get(ev.session_id);
         if (installMeta) {
           installingSessions.delete(ev.session_id);
@@ -1485,6 +1846,20 @@ export function subscribeEngineEvents(): () => void {
               );
             }
           });
+        }
+
+        if (isFailureOrEarly) {
+          useAppStore.setState({
+            sessions: state.sessions.map((s) =>
+              s.id === ev.session_id
+                ? { ...s, agent_status: 'exited', exit_code: ev.exit_code }
+                : s
+            ),
+            diagnosticsBySession: nextDiags
+          });
+        } else {
+          const nextSessions = state.sessions.filter((s) => s.id !== ev.session_id);
+          useAppStore.setState({ sessions: nextSessions, diagnosticsBySession: nextDiags });
         }
       } else if (ev.kind === 'agent_status_changed') {
         useAppStore.setState((s) => ({

@@ -18,6 +18,7 @@ import type {
   GitFileChange,
   GitWorktreeDetails,
   HudSnapshot,
+  LaunchMode,
   OnboardingProgressSnapshot,
   ProjectInfo,
   ProviderAccountsSnapshot,
@@ -25,6 +26,7 @@ import type {
   QuickOpenSearchResult,
   ShellOption,
   SpeechModelInfo,
+  TerminalDiagnostics,
   TerminalSessionInfo,
   WorktreeInfo
 } from '../lib/types';
@@ -65,6 +67,9 @@ const DEFAULT_CONFIG: AppConfig = {
   scrollback_cap_bytes: 4 * 1024 * 1024,
   notifications_muted: false,
   default_shell: null,
+  terminal_right_click_action: 'menu',
+  terminal_copy_on_select: false,
+  terminal_confirm_multiline_paste: true,
   keybindings: {
     command_palette: 'Mod+K',
     new_tab: 'Mod+T',
@@ -395,10 +400,13 @@ function defaultPreviewPresets(): AgentPreset[] {
       name: 'Claude Code',
       command: 'claude',
       args: [],
+      launch_mode: 'via-shell',
       env: {},
       icon: 'sparkles',
       prompt_mode: 'positional',
       prompt_flag: null,
+      resume_args: ['--continue'],
+      yolo_args: ['--dangerously-skip-permissions'],
       working_patterns: [],
       needs_input_patterns: [],
       done_patterns: []
@@ -408,10 +416,13 @@ function defaultPreviewPresets(): AgentPreset[] {
       name: 'Codex',
       command: 'codex',
       args: [],
+      launch_mode: 'via-shell',
       env: {},
       icon: 'terminal',
       prompt_mode: 'positional',
       prompt_flag: null,
+      resume_args: ['resume', '--last'],
+      yolo_args: ['--dangerously-bypass-approvals-and-sandbox'],
       working_patterns: [],
       needs_input_patterns: [],
       done_patterns: []
@@ -421,10 +432,13 @@ function defaultPreviewPresets(): AgentPreset[] {
       name: 'Gemini CLI',
       command: 'gemini',
       args: [],
+      launch_mode: 'via-shell',
       env: {},
       icon: 'cpu',
       prompt_mode: 'flag',
       prompt_flag: '-i',
+      resume_args: ['--resume', 'latest'],
+      yolo_args: ['--yolo'],
       working_patterns: [],
       needs_input_patterns: [],
       done_patterns: []
@@ -434,10 +448,13 @@ function defaultPreviewPresets(): AgentPreset[] {
       name: 'Cursor Agent',
       command: 'cursor-agent',
       args: [],
+      launch_mode: 'via-shell',
       env: {},
       icon: 'code',
       prompt_mode: 'positional',
       prompt_flag: null,
+      resume_args: [],
+      yolo_args: ['--force'],
       working_patterns: [],
       needs_input_patterns: [],
       done_patterns: []
@@ -447,10 +464,13 @@ function defaultPreviewPresets(): AgentPreset[] {
       name: 'OpenCode',
       command: 'opencode',
       args: [],
+      launch_mode: 'via-shell',
       env: {},
       icon: 'bot',
-      prompt_mode: 'positional',
-      prompt_flag: null,
+      prompt_mode: 'flag',
+      prompt_flag: '--prompt',
+      resume_args: ['--continue'],
+      yolo_args: [],
       working_patterns: [],
       needs_input_patterns: [],
       done_patterns: []
@@ -460,10 +480,13 @@ function defaultPreviewPresets(): AgentPreset[] {
       name: 'Aider',
       command: 'aider',
       args: [],
+      launch_mode: 'via-shell',
       env: {},
       icon: 'wand',
       prompt_mode: 'flag',
       prompt_flag: '--message',
+      resume_args: ['--restore-chat-history'],
+      yolo_args: ['--yes-always'],
       working_patterns: [],
       needs_input_patterns: [],
       done_patterns: []
@@ -471,12 +494,15 @@ function defaultPreviewPresets(): AgentPreset[] {
     {
       id: 'shell',
       name: 'Shell',
-      command: 'pwsh',
+      command: 'auto',
       args: [],
+      launch_mode: 'direct',
       env: {},
       icon: 'terminal',
-      prompt_mode: 'none',
+      prompt_mode: 'stdin',
       prompt_flag: null,
+      resume_args: [],
+      yolo_args: [],
       working_patterns: [],
       needs_input_patterns: [],
       done_patterns: []
@@ -700,8 +726,12 @@ export const engineClient = {
       return;
     }
     const subs = previewSubscribers.get(sessionId) ?? [];
+    // Preview has no shell to echo Enter as a line break.
+    const echo = bytes.includes(13)
+      ? new TextEncoder().encode(new TextDecoder().decode(bytes).replaceAll('\r', '\r\n'))
+      : bytes;
     for (const sub of subs) {
-      sub.onData(bytes);
+      sub.onData(echo);
     }
   },
 
@@ -783,6 +813,9 @@ export const engineClient = {
     worktreeId: string;
     presetId: string;
     prompt: string | null;
+    resume?: boolean;
+    yolo?: boolean;
+    launchMode?: LaunchMode | null;
     cols: number;
     rows: number;
   }): Promise<TerminalSessionInfo> {
@@ -799,10 +832,42 @@ export const engineClient = {
       buffer_bytes: 1024,
       buffer_capacity: 4 * 1024 * 1024,
       agent_preset: params.presetId,
-      agent_status: 'working'
+      agent_status: 'working',
+      launch_mode: params.launchMode ?? preset?.launch_mode ?? 'via-shell',
+      resolved_command: preset?.command ?? params.presetId
     };
     st.sessions = [...st.sessions, session];
     return session;
+  },
+
+  async terminalDiagnostics(sessionId: string): Promise<TerminalDiagnostics> {
+    if (isTauriRuntime()) {
+      return invoke<TerminalDiagnostics>('terminal_diagnostics', { sessionId });
+    }
+    const st = getPreviewState();
+    const sess = st.sessions.find((s) => s.id === sessionId);
+    return {
+      session_id: sessionId,
+      worktree_id: sess?.worktree_id ?? 'wt-main',
+      title: sess?.title ?? 'Preview Terminal',
+      launch_mode: sess?.launch_mode ?? 'via-shell',
+      program: sess?.shell ?? 'pwsh',
+      resolved_command: sess?.resolved_command ?? sess?.shell ?? 'pwsh',
+      args: [],
+      cwd: 'C:/Repos/keel',
+      final_env_keys: ['COLORTERM', 'HOME', 'PATH', 'TERM', 'USERPROFILE'],
+      cols: sess?.cols ?? 100,
+      rows: sess?.rows ?? 30,
+      bytes_in: 0,
+      bytes_out: sess?.buffer_bytes ?? 0,
+      last_resize: `${sess?.cols ?? 100}x${sess?.rows ?? 30}`,
+      last_queries: ['CSI 6n (CPR) -> ESC[1;1R'],
+      exit_code: sess?.exit_code ?? null,
+      spawn_error: null,
+      last_output_lines: ['Preview mode session active'],
+      exited_early: false,
+      uptime_ms: 4200
+    };
   },
 
   async installAgentCli(params: {

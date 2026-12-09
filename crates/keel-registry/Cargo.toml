@@ -1,0 +1,18 @@
+[package]
+name = "keel-registry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["embedded"]
+embedded = []
+
+[dependencies]
+flate2 = "1"
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror.workspace = true
+
+[lints]
+workspace = true

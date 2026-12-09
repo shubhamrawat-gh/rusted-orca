@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { Bell, BellOff, Cpu, MemoryStick, Moon, Search, Settings, Sun } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Bell, BellOff, Cpu, MemoryStick, Moon, MousePointerClick, Search, Settings, Sun, Terminal } from 'lucide-react';
 import { Popover } from 'radix-ui';
 import { cn } from '../../lib/cn';
+import { collectPaneRects } from '../../lib/layout';
 import { useAppStore } from '../../store/useAppStore';
 
 function formatMb(bytes: number): string {
@@ -20,11 +21,25 @@ export function StatusBar(): React.JSX.Element {
   const activeWorktree = useAppStore((s) =>
     s.worktrees.find((w) => w.id === s.activeWorktreeId)
   );
+  const layoutsByWorktree = useAppStore((s) => s.layoutsByWorktree);
+  const mouseReportingBySession = useAppStore((s) => s.mouseReportingBySession);
+  const terminalRendererBySession = useAppStore((s) => s.terminalRendererBySession);
   const toggleTheme = useAppStore((s) => s.toggleTheme);
   const toggleNotificationsMuted = useAppStore((s) => s.toggleNotificationsMuted);
   const openModal = useAppStore((s) => s.openModal);
   const openSettings = useAppStore((s) => s.openSettings);
+  const openTerminalDiagnostics = useAppStore((s) => s.openTerminalDiagnostics);
   const [hudOpen, setHudOpen] = useState(false);
+
+  const focusedSessionId = useMemo(() => {
+    const wtKey = activeWorktree?.id ?? 'default';
+    const layout = layoutsByWorktree[wtKey];
+    const activeTab = layout?.tabs.find((t) => t.id === layout.activeTabId) ?? layout?.tabs[0];
+    if (!activeTab) return null;
+    return collectPaneRects(activeTab.root).find((p) => p.paneId === activeTab.focusedPaneId)?.sessionId ?? null;
+  }, [activeWorktree?.id, layoutsByWorktree]);
+  const mouseReportingActive = focusedSessionId ? Boolean(mouseReportingBySession[focusedSessionId]) : false;
+  const focusedRenderer = focusedSessionId ? terminalRendererBySession[focusedSessionId] : undefined;
 
   return (
     <footer
@@ -48,9 +63,30 @@ export function StatusBar(): React.JSX.Element {
             {activeWorktree.status.behind > 0 ? ` ↓${activeWorktree.status.behind}` : ''}
           </span>
         ) : null}
+        {mouseReportingActive ? (
+          <span
+            data-keel-mouse-hint=""
+            className="hidden md:inline-flex items-center gap-1 rounded bg-keel-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-keel-accent"
+            title="Mouse reporting is active inside this TUI app. Hold Shift while dragging to select text."
+          >
+            <MousePointerClick className="size-3" />
+            Mouse capture · Shift+drag to select
+          </span>
+        ) : null}
       </div>
 
       <div className="flex shrink-0 items-center gap-2.5">
+        {focusedSessionId ? (
+          <button
+            type="button"
+            onClick={() => void openTerminalDiagnostics(focusedSessionId)}
+            className="hidden sm:inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            title="Open Terminal Diagnostics"
+          >
+            <Terminal className="size-3" />
+            {focusedRenderer === 'webgl' ? 'WebGL' : focusedRenderer === 'dom' ? 'DOM' : 'Diag'}
+          </button>
+        ) : null}
         <Popover.Root open={hudOpen} onOpenChange={setHudOpen}>
           <Popover.Trigger asChild>
             <button

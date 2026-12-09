@@ -213,6 +213,14 @@ pub fn extract_osc_notifications(data: &str) -> Vec<OscNotification> {
                 title,
                 body,
             });
+        } else if let Some(msg) = body_raw.strip_prefix("7501;") {
+            if !msg.is_empty() {
+                out.push(OscNotification {
+                    kind: 7501,
+                    title: String::new(),
+                    body: msg.to_string(),
+                });
+            }
         }
         search = payload_start + step;
     }

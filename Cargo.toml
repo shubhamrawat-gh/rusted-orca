@@ -9,7 +9,16 @@ members = [
   "crates/engine-agents",
   "crates/engine-core",
   "crates/engine-ipc",
-  "crates/cli",
+  "crates/keel-registry",
+  "crates/keel-chat-proto",
+  "crates/keel-agent",
+  "crates/keel-auth",
+  "crates/keel-delegate",
+  "crates/keel-mcp",
+  "crates/keel-providers",
+  "crates/keel-session",
+  "crates/keel-tools",
+  "crates/keel-cli",
   "crates/app",
 ]
 

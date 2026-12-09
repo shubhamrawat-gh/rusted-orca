@@ -131,8 +131,30 @@ impl AgentStatusTracker {
                 self.raw_tail.drain(..safe);
             }
 
-            // 1. Explicit OSC 9 / 777 desktop notification signals carry highest authority.
+            // 1. Explicit OSC 9 / 777 / 7501 notification & status signals carry highest authority.
             for note in extract_osc_notifications(&self.raw_tail) {
+                if note.kind == 7501 {
+                    if note.body.contains("state=blocked")
+                        || contains_permission_keyword(&note.body)
+                    {
+                        notification_body = Some(note.body.clone());
+                        next_status = Some(AgentStatus::NeedsInput);
+                    } else if note.body.contains("state=working")
+                        || note.body.contains("state=running")
+                    {
+                        next_status = Some(AgentStatus::Working);
+                    } else if note.body.contains("state=done") || note.body.contains("state=idle") {
+                        next_status = Some(
+                            if matches!(self.status, AgentStatus::Working | AgentStatus::NeedsInput)
+                            {
+                                AgentStatus::Done
+                            } else {
+                                AgentStatus::Idle
+                            },
+                        );
+                    }
+                    continue;
+                }
                 let combined = if note.title.is_empty() {
                     note.body.clone()
                 } else {

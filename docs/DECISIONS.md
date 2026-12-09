@@ -90,3 +90,10 @@
   4. Preserve the upstream MIT notice in the companion root license file referenced from `THIRD_PARTY_NOTICES.md` and the in-app About dialog while keeping `scripts/check-rebrand.sh` passing cleanly.
 - **Why:** Replicating the React + Tailwind v4 token/component architecture enables near pixel-exact visual & interaction fidelity without translation drift, while executing fuzzy search, natural sorting, file trees, diffs, and PTY buffering in Rust guarantees minimal JS heap work and responsive UI behavior.
 - **Trade-off:** Replacing Svelte increases core UI bundle size slightly (`react-dom` + `zustand` + `cmdk` + `radix`), mitigated by keeping CodeMirror 6 lazy-loaded (`import()`) and keeping heavy parsing in Rust.
+
+## 13. Stage 3 desktop and CLI boundaries
+
+- Stage 3 starts from the tested React workspace shell. At C3, mount the requested Svelte chat and integration views through a lazy workspace tab adapter. Keep the terminal and worktree interfaces on their existing paths.
+- Keep one `keel` binary. A bare invocation draws its native terminal frame synchronously. Desktop-only commands keep their existing names and create a current-thread Tokio runtime only after dispatch. The catalog is opened explicitly by `keel models`.
+- Use an independently compressed provider index and model block per provider. Lookups borrow compressed bytes from the embedded snapshot and inflate the selected provider's models on demand. The original Models.dev model payload is retained for future typed fields and adapter routing.
+- Official CLI profiles start empty. Legacy profile directories remain visible for removal and are ineligible for launch. Windows Codex launches using an isolated profile select `--no-daemon` to avoid socket-path limits. Account settings describe the vendor CLI as the authentication owner.

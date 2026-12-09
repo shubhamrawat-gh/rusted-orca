@@ -4,9 +4,6 @@
 //! - Strip dangerous dynamic linker loader env vars (`LD_*` / `DYLD_*`)
 
 #[cfg(unix)]
-use std::ffi::OsString;
-
-#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
 
 /// Applies OS process hardening on release binaries (skipped in debug builds or when

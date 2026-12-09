@@ -119,6 +119,9 @@ export interface AppConfig {
   scrollback_cap_bytes: number;
   notifications_muted: boolean;
   default_shell: string | null;
+  terminal_right_click_action: 'menu' | 'paste' | string;
+  terminal_copy_on_select: boolean;
+  terminal_confirm_multiline_paste: boolean;
   keybindings: KeybindingsConfig;
   agent_presets: AgentPreset[];
   agents: AgentsConfig;
@@ -293,6 +296,8 @@ export interface ShellOption {
   is_default: boolean;
 }
 
+export type LaunchMode = 'via-shell' | 'direct';
+
 export interface TerminalSessionInfo {
   id: string;
   worktree_id: string;
@@ -304,6 +309,33 @@ export interface TerminalSessionInfo {
   buffer_capacity: number;
   agent_preset: string | null;
   agent_status: AgentStatus;
+  exit_code?: number | null;
+  launch_mode?: LaunchMode | null;
+  resolved_command?: string | null;
+}
+
+export interface TerminalDiagnostics {
+  session_id: string;
+  worktree_id: string;
+  title: string;
+  launch_mode: string;
+  program: string;
+  resolved_command: string;
+  args: string[];
+  cwd: string;
+  final_env_keys: string[];
+  cols: number;
+  rows: number;
+  bytes_in: number;
+  bytes_out: number;
+  last_resize: string | null;
+  last_queries: string[];
+  exit_code: number | null;
+  spawn_error: string | null;
+  last_output_lines: string[];
+  exited_early: boolean;
+  uptime_ms: number;
+  renderer?: 'webgl' | 'dom' | string;
 }
 
 export type PromptMode = 'positional' | 'flag' | 'stdin' | 'none';
@@ -313,10 +345,13 @@ export interface AgentPreset {
   name: string;
   command: string;
   args: string[];
+  launch_mode?: LaunchMode | null;
   env: Record<string, string>;
   icon: string;
   prompt_mode: PromptMode;
   prompt_flag: string | null;
+  resume_args?: string[];
+  yolo_args?: string[];
   working_patterns: string[];
   needs_input_patterns: string[];
   done_patterns: string[];
@@ -442,7 +477,12 @@ export interface BootstrapPayload {
 
 export type EngineEvent =
   | { kind: 'session_created'; session: TerminalSessionInfo }
-  | { kind: 'session_closed'; session_id: string; exit_code: number | null }
+  | {
+      kind: 'session_closed';
+      session_id: string;
+      exit_code: number | null;
+      diagnostics?: TerminalDiagnostics | null;
+    }
   | {
       kind: 'agent_status_changed';
       session_id: string;

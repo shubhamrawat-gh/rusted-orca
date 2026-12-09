@@ -10,14 +10,46 @@ pub fn is_real_executable(candidate: &Path) -> bool {
 }
 
 fn find_in_path(binary_name: &str) -> Option<PathBuf> {
-    let path_var = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path_var) {
+    for dir in engine_platform::real_user_path_dirs() {
         let candidate = dir.join(binary_name);
         if is_real_executable(&candidate) {
             return Some(candidate);
         }
     }
     None
+}
+
+/// Returns whether `program` already refers to an interactive shell executable so
+/// `LaunchMode::ViaShell` never double-wraps a shell inside another shell.
+pub fn is_shell_program(program: &str) -> bool {
+    let trimmed = program.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") {
+        return true;
+    }
+    let stem = Path::new(trimmed)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(trimmed)
+        .to_ascii_lowercase();
+    matches!(
+        stem.as_str(),
+        "cmd" | "powershell" | "pwsh" | "bash" | "zsh" | "fish" | "sh" | "wsl"
+    )
+}
+
+/// Resolves the host PowerShell binary for `LaunchMode::ViaShell` wrapping on Windows,
+/// preferring `powershell.exe` / `pwsh.exe`.
+#[cfg(windows)]
+pub fn find_windows_wrapper_shell() -> Option<PathBuf> {
+    let system_root = std::env::var_os("SystemRoot")
+        .or_else(|| std::env::var_os("WINDIR"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let win_ps = system_root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    if is_real_executable(&win_ps) {
+        return Some(win_ps);
+    }
+    find_pwsh_windows()
 }
 
 /// Discovers selectable shells on the host OS, ordered with the default first.

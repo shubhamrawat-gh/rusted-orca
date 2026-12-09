@@ -8,6 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+engine-platform = { path = "../engine-platform" }
 engine-protocol = { path = "../engine-protocol" }
 regex.workspace = true
 serde.workspace = true

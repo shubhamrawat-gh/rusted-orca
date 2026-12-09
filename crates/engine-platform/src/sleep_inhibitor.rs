@@ -262,7 +262,6 @@ mod imp {
         #[default]
         Inactive,
         Active {
-            backend: LinuxBackend,
             child: Child,
         },
     }
@@ -299,7 +298,7 @@ mod imp {
                 match spawn_backend(backend) {
                     Ok(mut child) => match child.try_wait() {
                         Ok(None) => {
-                            self.state = InhibitState::Active { backend, child };
+                            self.state = InhibitState::Active { child };
                             self.preferred_backend = Some(backend);
                             self.missing_logged = false;
                             return;

@@ -189,22 +189,22 @@
   --unread-inverse: #3b82f6;
   --activity-bell-dot: hsl(215 40% 62%);
 
-  /* Left Worktree Sidebar (lifted #2a2a2a over #0a0a0a canvas) */
-  --worktree-sidebar: #2a2a2a;
-  --worktree-sidebar-foreground: #f0f0f0;
-  --worktree-sidebar-accent: #353535;
-  --worktree-sidebar-accent-foreground: #f0f0f0;
-  --worktree-sidebar-border: rgb(255 255 255 / 0.07);
+  /* Completely black high-contrast left & right sidebars (OLED desktop surface) */
+  --worktree-sidebar: #000000;
+  --worktree-sidebar-foreground: #f4f4f5;
+  --worktree-sidebar-accent: #161618;
+  --worktree-sidebar-accent-foreground: #ffffff;
+  --worktree-sidebar-border: rgb(255 255 255 / 0.08);
   --worktree-sidebar-section-divider: rgb(255 255 255 / 0.14);
-  --worktree-sidebar-ring: #737373;
+  --worktree-sidebar-ring: #71717a;
 
-  --sidebar: #171717;
-  --sidebar-foreground: #f0f0f0;
+  --sidebar: #000000;
+  --sidebar-foreground: #f4f4f5;
   --sidebar-primary: #1447e6;
   --sidebar-primary-foreground: #f0f0f0;
-  --sidebar-accent: #262626;
-  --sidebar-accent-foreground: #f0f0f0;
-  --sidebar-border: rgb(255 255 255 / 0.07);
+  --sidebar-accent: #161618;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 0.08);
   --sidebar-ring: #525252;
 
   --split-divider: #71717a;

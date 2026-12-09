@@ -1,6 +1,12 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod tui;
+
+use std::io::Write;
 use std::process::ExitCode;
+
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use clap::{Parser, Subcommand};
 use engine_protocol::{
@@ -11,7 +17,11 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 const MAX_RPC_LINE_BYTES: usize = 1024 * 1024;
 
 #[derive(Debug, Parser)]
-#[command(name = "keel", version, about = "Keel CLI client")]
+#[command(
+    name = "keel",
+    version,
+    about = "Keel terminal UI and workspace commands"
+)]
 struct Cli {
     /// Override local socket / named-pipe endpoint (defaults to user Keel endpoint or KEEL_IPC_ENDPOINT)
     #[arg(long, global = true)]
@@ -19,12 +29,23 @@ struct Cli {
     /// Output raw JSON response
     #[arg(long, global = true)]
     json: bool,
+    /// Draw and flush the first frame, then report its elapsed time
+    #[arg(long)]
+    bench_startup: bool,
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
 }
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// List catalog providers or the models of one provider
+    Models { provider: Option<String> },
+    #[command(flatten)]
+    Desktop(DesktopCommand),
+}
+
+#[derive(Debug, Subcommand)]
+enum DesktopCommand {
     /// Query running Keel engine status and Resource HUD snapshot
     Status,
     /// Manage git worktrees
@@ -109,10 +130,10 @@ enum AgentCmd {
     },
 }
 
-fn build_rpc_request(command: Commands) -> RpcRequest {
+fn build_rpc_request(command: DesktopCommand) -> RpcRequest {
     match command {
-        Commands::Status => RpcRequest::Status,
-        Commands::Worktree { action } => match action {
+        DesktopCommand::Status => RpcRequest::Status,
+        DesktopCommand::Worktree { action } => match action {
             WorktreeCmd::List { project } => RpcRequest::WorktreeList {
                 project_id: project,
             },
@@ -131,7 +152,7 @@ fn build_rpc_request(command: Commands) -> RpcRequest {
                 RpcRequest::WorktreeDelete { worktree_id, force }
             }
         },
-        Commands::Term { action } => match action {
+        DesktopCommand::Term { action } => match action {
             TermCmd::List { worktree } => RpcRequest::TermList {
                 worktree_id: worktree,
             },
@@ -157,7 +178,7 @@ fn build_rpc_request(command: Commands) -> RpcRequest {
                 screen,
             },
         },
-        Commands::Agent { action } => match action {
+        DesktopCommand::Agent { action } => match action {
             AgentCmd::Launch {
                 worktree_id,
                 preset,
@@ -326,21 +347,85 @@ fn print_response(resp: &RpcResponse, as_json: bool) -> bool {
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
+    let started = std::time::Instant::now();
     engine_platform::pre_main_hardening();
+    let mut args = std::env::args_os().skip(1);
+    let first = args.next();
+    match first.as_deref() {
+        None => return print_result(tui::run()),
+        Some(arg) if (arg == "--version" || arg == "-V") && args.next().is_none() => {
+            println!("keel {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        Some(arg) if arg == "--bench-startup" && args.next().is_none() => {
+            return print_result(tui::benchmark(started));
+        }
+        _ => {}
+    }
+
     let cli = Cli::parse();
-    let endpoint = cli
-        .endpoint
+    match cli.command {
+        None if cli.bench_startup => print_result(tui::benchmark(started)),
+        None => print_result(tui::run()),
+        Some(Commands::Models { provider }) => print_result(list_models(provider, cli.json)),
+        Some(Commands::Desktop(command)) => {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build();
+            match runtime {
+                Ok(runtime) => runtime.block_on(run_desktop(command, cli.endpoint, cli.json)),
+                Err(error) => print_result(Err(error)),
+            }
+        }
+    }
+}
+
+fn list_models(provider: Option<String>, json: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let registry = keel_registry::builtin()?;
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+    if let Some(provider) = provider {
+        let models = registry.models(&provider)?;
+        if json {
+            serde_json::to_writer(&mut out, &models)?;
+            writeln!(out)?;
+        } else {
+            for model in models.values() {
+                writeln!(out, "{provider}/{}\t{}", model.id, model.name)?;
+            }
+        }
+    } else if json {
+        serde_json::to_writer(&mut out, &registry.providers().collect::<Vec<_>>())?;
+        writeln!(out)?;
+    } else {
+        for provider in registry.providers() {
+            writeln!(out, "{}\t{}", provider.id, provider.name)?;
+        }
+    }
+    Ok(())
+}
+
+fn print_result<E: std::fmt::Display>(result: Result<(), E>) -> ExitCode {
+    if let Err(error) = result {
+        eprintln!("{error}");
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+async fn run_desktop(command: DesktopCommand, endpoint: Option<String>, json: bool) -> ExitCode {
+    let endpoint = endpoint
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .unwrap_or_else(default_ipc_endpoint);
-    let request = build_rpc_request(cli.command);
+    let request = build_rpc_request(command);
     match send_rpc(&endpoint, request).await {
         Ok(resp) => {
-            if print_response(&resp, cli.json) {
+            if print_response(&resp, json) {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::FAILURE
@@ -357,41 +442,52 @@ async fn main() -> ExitCode {
 mod tests {
     use super::*;
 
+    fn desktop(command: Commands) -> DesktopCommand {
+        match command {
+            Commands::Desktop(command) => command,
+            Commands::Models { .. } => panic!("expected a desktop command"),
+        }
+    }
+
     #[test]
     fn parses_all_cli_subcommands() {
         assert!(matches!(
             Cli::try_parse_from(["keel", "status"])
                 .expect("status")
-                .command,
-            Commands::Status
+                .command
+                .map(desktop),
+            Some(DesktopCommand::Status)
         ));
         assert!(matches!(
             Cli::try_parse_from(["keel", "worktree", "create", "feat/x", "--label", "X"])
                 .expect("wt create")
-                .command,
-            Commands::Worktree {
+                .command
+                .map(desktop),
+            Some(DesktopCommand::Worktree {
                 action: WorktreeCmd::Create { .. }
-            }
+            })
         ));
         assert!(matches!(
             Cli::try_parse_from(["keel", "term", "send", "s1", "ls", "--enter"])
                 .expect("term send")
-                .command,
-            Commands::Term {
+                .command
+                .map(desktop),
+            Some(DesktopCommand::Term {
                 action: TermCmd::Send { enter: true, .. }
-            }
+            })
         ));
         assert!(matches!(
             Cli::try_parse_from(["keel", "term", "read", "s1", "--screen"])
                 .expect("term read --screen")
-                .command,
-            Commands::Term {
+                .command
+                .map(desktop),
+            Some(DesktopCommand::Term {
                 action: TermCmd::Read {
                     screen: true,
                     head_tail: false,
                     ..
                 }
-            }
+            })
         ));
         assert!(matches!(
             Cli::try_parse_from([
@@ -404,23 +500,25 @@ mod tests {
                 "4096"
             ])
             .expect("term read --head-tail")
-            .command,
-            Commands::Term {
+            .command
+            .map(desktop),
+            Some(DesktopCommand::Term {
                 action: TermCmd::Read {
                     screen: false,
                     head_tail: true,
                     max_bytes: Some(4096),
                     ..
                 }
-            }
+            })
         ));
         assert!(matches!(
             Cli::try_parse_from(["keel", "agent", "launch", "wt-1", "claude", "--prompt", "hi"])
                 .expect("agent launch")
-                .command,
-            Commands::Agent {
+                .command
+                .map(desktop),
+            Some(DesktopCommand::Agent {
                 action: AgentCmd::Launch { .. }
-            }
+            })
         ));
     }
 }

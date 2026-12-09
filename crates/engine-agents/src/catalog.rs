@@ -341,9 +341,10 @@ pub fn check_agent_install_prereq(agent_id: &str) -> Result<AgentInstallSpec, St
     Ok(spec)
 }
 
-/// Resolves an executable command name against system `PATH` (and Windows `PATHEXT` + user CLI dirs).
+/// Resolves an executable command name against real user `PATH` (including registry PATH & Windows CLI dirs).
 pub fn find_executable_in_path(command: &str) -> Option<PathBuf> {
-    engine_protocol::resolve_executable_path(command)
+    let real_path = engine_platform::real_user_path_os();
+    engine_protocol::resolve_executable_path_with_search(command, Some(real_path.as_os_str()))
 }
 
 /// Probes all active presets on `PATH`, honoring user `cmd_overrides`.

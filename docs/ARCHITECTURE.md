@@ -13,7 +13,7 @@
 ```mermaid
 flowchart TD
     app["crates/app (Tauri v2 shell, mimalloc, binary IPC)"]
-    cli["crates/cli (`keel` CLI thin client)"]
+    cli["crates/keel-cli (`keel` native CLI)"]
     ipc["crates/engine-ipc (Unix socket / Windows named pipe JSON-RPC)"]
     core["crates/engine-core (`Engine` handle, coordinator, HUD metrics)"]
     pty["crates/engine-pty (portable-pty, reader threads, ring buffers)"]
@@ -67,3 +67,9 @@ flowchart TD
 - **Argument-array execution:** All git commands, shell launches, and agent commands execute via `Command::new(program).args(args)` without shell interpolation (`cmd.exe /c` or `sh -c` is never constructed from untrusted strings).
 - **Tauri least privilege:** Strict Content Security Policy (`default-src 'self'`), minimal capability ACLs scoped strictly to app-defined IPC commands and window/notification permissions (no blanket `shell` or `fs` scope plugins).
 - **Zero telemetry & zero network runtime calls:** No analytics, crash reporters, auto-updaters, or background HTTP requests exist in any crate or UI module.
+
+## 6. Stage 3 native chat
+
+The new chat crates are independent of Tauri. `keel-chat-proto` owns the versioned chat event envelope, while `engine-protocol` continues to carry workspace and terminal commands. `keel-registry` embeds a provider index and independent model blocks. The native CLI expands the index at first catalog access and expands a provider block only when its models are requested.
+
+The current desktop shell is React after M9. Stage 3 Svelte chat surfaces will mount as lazy features at C3. Native chat provider connections and delegated vendor sessions follow [the authentication policy](AUTH_POLICY.md).

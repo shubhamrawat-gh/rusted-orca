@@ -57,3 +57,27 @@ Measured via `keel.exe status --json` against the running `keel-app.exe` release
 - **Process-tree attribution gap vs `< 200 MB` budget:**
   - Inspecting `Win32_Process` confirms WebView2's multi-process Chromium runtime (`6` `msedgewebview2.exe` processes: Browser `120 MiB`, GPU `83.5 MiB`, Renderer `57.1 MiB`, Network `37.3 MiB`, Storage `19.9 MiB`, Crashpad `10.2 MiB`) contributes `~328 MiB` baseline on Windows 11, and each Windows PowerShell 5.1 shell spawns `.NET` `powershell.exe` (`~74.5 MiB`) + `conhost.exe` (`~8.9 MiB`) totaling `~83.4 MiB` per shell (`~333.6 MiB` for 4 shells).
   - By contrast, the Rust engine itself uses **`11.53 MiB`** idle and **`17.41 MiB`** with 4 live terminals, and only adds **`60.0 KiB`** per hidden terminal — making the Rust core + hidden terminal architecture well within budget while whole-tree Windows RSS remains bounded primarily by the host WebView2 runtime and chosen user shell (`cmd.exe` or POSIX `sh`/`zsh` avoid PowerShell's CLR footprint). See [`docs/PHASE2.md`](PHASE2.md) for Windows WebView2 memory tuning (`--disable-gpu-vsync` / cold-park tuning) and optional native `wgpu` rendering exploration.
+
+## Stage 3 C0 CLI startup
+
+Measured release binaries on an Intel Core i5-1235U host. Windows used the GNU toolchain and Hyperfine 2.0.0. Linux used Alpine 3.23 under WSL2, Rust 1.91.1, and Hyperfine 1.20.0. Each warm result is the mean of 30 direct process launches. `--bench-startup` uses the real frame renderer and flushes the frame. With redirected handles it uses a fixed 80×24 viewport.
+
+| Measurement | Budget | Windows 11 | Linux (WSL2) |
+|---|---:|---:|---:|
+| First frame, cold | <50 ms | 45.1 ms on the first sample with file cache uncontrolled | 17.1 ms mean after executable cache eviction (11.4–29.9 ms, 15 runs) |
+| First frame, warm | <20 ms | 26.0 ms (22.0–30.1 ms) | 4.1 ms (3.0–9.1 ms) |
+| `keel --version`, warm | <10 ms | 25.3 ms (21.7–28.4 ms) | 4.4 ms (2.1–20.8 ms) |
+
+The Windows warm frame and version times exceed budget. A minimal Rust process averaged 19.3 ms (17.0–23.7 ms) in the same run. A separate Keel sample spent 1.688 ms from entering `main` through the frame flush. The comparison puts most of the observed Windows time in process startup. An earlier run during compilation measured 148.9 ms for the frame and 99.9 ms for the version. Profile image loading and process startup on a quiet Windows runner and compare both supported toolchains before setting the C7 regression threshold. A controlled Windows cold-cache result is still pending.
+
+Linux cache preparation used `posix_fadvise(POSIX_FADV_DONTNEED)` on the executable before each of 15 runs. An earlier run during concurrent builds averaged 47.4 ms cold with an 86.4 ms maximum. The final cold frame stayed within budget in all 15 samples. A 20.8 ms version outlier exceeded the 10 ms budget. Repeat the measurements on a dedicated Linux runner before establishing the C7 baseline.
+
+```sh
+cargo build --locked -p keel-cli --release
+hyperfine --shell=none --warmup 10 --runs 30 \
+  'target/release/keel --bench-startup' 'target/release/keel --version'
+```
+
+The release executables were 2,524,160 bytes on Windows and 2,628,272 bytes on Linux. `cargo tree --edges normal -p keel-cli --depth 1` showed Clap, Crossterm, Ratatui, Tokio, mimalloc, serde_json, the registry, and the two existing platform and workspace protocol crates. The Windows executable imported Windows system DLLs only.
+
+A release probe timed parsing the Windows provider index from inside the process. Across 12 fresh launches the median was 2.00 ms, with a range of 1.39–9.07 ms. The OpenAI model block took 0.46–1.53 ms. Profile the index outlier alongside process startup before using the 5 ms target as a regression limit.

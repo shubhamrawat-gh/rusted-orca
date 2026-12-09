@@ -17,10 +17,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use arc_swap::ArcSwap;
 use engine_agents::{
-    agent_permission_args, agent_permission_env, build_launch_invocation, builtin_presets,
-    check_agent_install_prereq, detect_agent_catalog, list_wsl_distros, load_presets_from_toml,
-    merge_presets, parse_shell_args, plan_fanout_worktrees, AgentPermissionChoice,
-    AgentStatusTracker, ComputerAwakeMode,
+    agent_permission_args, agent_permission_env, build_launch_invocation_with_options,
+    builtin_presets, check_agent_install_prereq, detect_agent_catalog, list_wsl_distros,
+    load_presets_from_toml, merge_presets, parse_shell_args, plan_fanout_worktrees,
+    AgentPermissionChoice, AgentStatusTracker, ComputerAwakeMode, LaunchMode, LaunchOptions,
 };
 pub use engine_agents::{AgentCatalogStatus, AgentPreset, AgentStatus};
 use engine_git::{
@@ -36,8 +36,8 @@ use engine_platform::SleepInhibitor;
 use engine_protocol::{
     EngineEvent, FanOutLaunchItem, FanOutResult, FileDiff, FileDocument, FileTreeEntry,
     GitWorktreeDetails, ProjectInfo, QuickOpenSearchResult, ResourceHudSnapshot, RpcRequest,
-    RpcResponse, SessionBufferStat, ShellOption, TerminalSessionInfo, WorktreeInfo,
-    WorktreeStatusSummary, PROTOCOL_VERSION,
+    RpcResponse, SessionBufferStat, ShellOption, TerminalDiagnostics, TerminalSessionInfo,
+    WorktreeInfo, WorktreeStatusSummary, PROTOCOL_VERSION,
 };
 use engine_pty::{AttachedStream, OutputTap, PtyEvent, PtyManager, SpawnSessionConfig};
 pub use engine_store::{
@@ -210,6 +210,7 @@ impl Engine {
                     Ok(PtyEvent::SessionExited {
                         session_id,
                         exit_code,
+                        diagnostics,
                     }) => {
                         let worktree_id = bridge_pty
                             .get_info(&session_id)
@@ -232,6 +233,7 @@ impl Engine {
                         let _ = bridge_events.send(EngineEvent::SessionClosed {
                             session_id,
                             exit_code,
+                            diagnostics: Some(Box::new(diagnostics)),
                         });
                     }
                     Err(broadcast::error::RecvError::Lagged(skipped)) => {
@@ -440,6 +442,7 @@ impl Engine {
                 let _ = self.inner.events_tx.send(EngineEvent::SessionClosed {
                     session_id: sid,
                     exit_code: None,
+                    diagnostics: None,
                 });
             }
         }
@@ -691,6 +694,7 @@ impl Engine {
             let _ = self.inner.events_tx.send(EngineEvent::SessionClosed {
                 session_id: sid,
                 exit_code: None,
+                diagnostics: None,
             });
         }
 
@@ -1039,7 +1043,18 @@ impl Engine {
             rows,
             title.or(Some(resolved_shell.label)),
             None,
+            None,
         )
+    }
+
+    pub fn terminal_diagnostics(
+        &self,
+        session_id: &str,
+    ) -> Result<TerminalDiagnostics, EngineError> {
+        self.inner
+            .pty
+            .diagnostics(session_id)
+            .map_err(EngineError::from)
     }
 
     pub fn launch_agent(
@@ -1047,6 +1062,30 @@ impl Engine {
         worktree_id: &str,
         preset_id: &str,
         prompt: Option<String>,
+        cols: u16,
+        rows: u16,
+    ) -> Result<TerminalSessionInfo, EngineError> {
+        self.launch_agent_with_options(
+            worktree_id,
+            preset_id,
+            prompt,
+            false,
+            false,
+            None,
+            cols,
+            rows,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn launch_agent_with_options(
+        &self,
+        worktree_id: &str,
+        preset_id: &str,
+        prompt: Option<String>,
+        resume: bool,
+        yolo: bool,
+        launch_mode_override: Option<LaunchMode>,
         cols: u16,
         rows: u16,
     ) -> Result<TerminalSessionInfo, EngineError> {
@@ -1078,10 +1117,35 @@ impl Engine {
             .map(String::as_str)
             .unwrap_or(cfg.agents.permission_default.as_str());
         let perm_choice = AgentPermissionChoice::parse(perm_str);
-        let mut prefix_args: Vec<String> = agent_permission_args(preset_id, perm_choice)
-            .iter()
-            .map(|s| (*s).to_string())
-            .collect();
+
+        let mut prefix_args: Vec<String> = Vec::new();
+        let account_env = accounts::active_account_env_for_preset(preset_id, &cfg.accounts);
+        if preset_id == "codex"
+            && (cfg.agents.codex_terminal_isolation
+                || (cfg!(windows) && account_env.contains_key("CODEX_HOME")))
+        {
+            let has_no_daemon =
+                effective_preset.args.iter().any(|a| a == "--no-daemon")
+                    || cfg.agents.default_args.get(preset_id).is_some_and(|raw| {
+                        parse_shell_args(raw).iter().any(|a| a == "--no-daemon")
+                    });
+            if !has_no_daemon {
+                prefix_args.push("--no-daemon".to_string());
+            }
+        }
+        if !yolo {
+            prefix_args.extend(
+                agent_permission_args(preset_id, perm_choice)
+                    .iter()
+                    .map(|s| (*s).to_string()),
+            );
+        } else if effective_preset.yolo_args.is_empty() {
+            prefix_args.extend(
+                agent_permission_args(preset_id, AgentPermissionChoice::FullAccess)
+                    .iter()
+                    .map(|s| (*s).to_string()),
+            );
+        }
         if let Some(extra_raw) = cfg.agents.default_args.get(preset_id) {
             prefix_args.extend(parse_shell_args(extra_raw));
         }
@@ -1097,11 +1161,20 @@ impl Engine {
                 effective_preset.env.insert(k.clone(), v.clone());
             }
         }
-        for (k, v) in accounts::active_account_env_for_preset(preset_id, &cfg.accounts) {
+        for (k, v) in account_env {
             effective_preset.env.insert(k, v);
         }
 
-        let invocation = build_launch_invocation(&effective_preset, prompt.as_deref());
+        let invocation = build_launch_invocation_with_options(
+            &effective_preset,
+            &LaunchOptions {
+                prompt: prompt.as_deref(),
+                resume,
+                yolo,
+                launch_mode_override,
+                extra_args: &[],
+            },
+        );
 
         let (program, args) = if effective_preset.command == "auto" {
             let shell = engine_pty::resolve_shell(None, cfg.default_shell.as_deref());
@@ -1130,6 +1203,7 @@ impl Engine {
             rows,
             Some(effective_preset.name.clone()),
             Some(&effective_preset),
+            Some(invocation.launch_mode),
         )?;
 
         if let Some(stdin_line) = invocation.stdin_prompt {
@@ -1159,6 +1233,7 @@ impl Engine {
             cols,
             rows,
             Some(format!("Install {}", spec.display_name)),
+            None,
             None,
         )
     }
@@ -1293,6 +1368,7 @@ impl Engine {
         rows: u16,
         title: Option<String>,
         preset: Option<&AgentPreset>,
+        launch_mode: Option<LaunchMode>,
     ) -> Result<TerminalSessionInfo, EngineError> {
         let scrollback_cap_bytes = self.inner.config.load().scrollback_cap_bytes;
         let session_id = Uuid::new_v4().to_string();
@@ -1324,6 +1400,7 @@ impl Engine {
             rows,
             scrollback_cap_bytes,
             agent_preset: preset.map(|p| p.id.clone()),
+            launch_mode,
             output_tap: Some(output_tap),
         });
 
@@ -1444,6 +1521,7 @@ impl Engine {
         let _ = self.inner.events_tx.send(EngineEvent::SessionClosed {
             session_id: session_id.to_string(),
             exit_code: None,
+            diagnostics: None,
         });
         Ok(())
     }
@@ -1698,12 +1776,7 @@ impl Engine {
             .entry(provider.to_string())
             .or_default();
         if !entry.contains(&created.id) {
-            entry.push(created.id.clone());
-        }
-        if !next.accounts.active_managed_ids.contains_key(provider) {
-            next.accounts
-                .active_managed_ids
-                .insert(provider.to_string(), created.id);
+            entry.push(created.id);
         }
         self.update_config(next)?;
         Ok(self.provider_accounts_snapshot())
@@ -1720,6 +1793,11 @@ impl Engine {
             .filter(|s| !s.is_empty())
         {
             Some(id) => {
+                if accounts::vendor_owned_account_dir(provider, &id).is_none() {
+                    return Err(EngineError::InvalidPath(
+                        "Add a fresh profile and sign in using the official CLI.".into(),
+                    ));
+                }
                 next.accounts
                     .active_managed_ids
                     .insert(provider.to_string(), id);
@@ -2021,10 +2099,13 @@ mod tests {
             name: format!("Fake {id}"),
             command: "node".into(),
             args: vec![script.to_string_lossy().into_owned()],
+            launch_mode: None,
             env,
             icon: "cpu".into(),
             prompt_mode: engine_protocol::PromptMode::Positional,
             prompt_flag: None,
+            resume_args: vec![],
+            yolo_args: vec![],
             working_patterns: vec!["Thinking|Editing".into()],
             needs_input_patterns: vec![r"(?i)(allow edit|permission)".into()],
             done_patterns: vec![],
@@ -2348,5 +2429,126 @@ mod tests {
         cfg.agents.computer_awake_mode = "off".to_string();
         engine.update_config(cfg).expect("set mode off");
         assert!(!engine.is_sleep_inhibited());
+    }
+
+    #[tokio::test]
+    async fn launch_agent_supports_mock_cmd_direct_and_missing_binary_error() {
+        let tmp = tempdir().expect("tempdir");
+        let repo = tmp.path().join("agent cmd repo");
+        init_git_repo(&repo);
+
+        #[cfg(windows)]
+        let shim_path = {
+            let p = tmp.path().join("mock-cli.cmd");
+            std::fs::write(&p, "@echo off\r\necho SHIM_INVOKED:%*\r\nexit /b 0\r\n")
+                .expect("write cmd shim");
+            p
+        };
+        #[cfg(not(windows))]
+        let shim_path = {
+            use std::os::unix::fs::PermissionsExt;
+            let p = tmp.path().join("mock-cli.sh");
+            std::fs::write(&p, "#!/bin/sh\necho \"SHIM_INVOKED:$*\"\nexit 0\n")
+                .expect("write sh shim");
+            let mut perms = std::fs::metadata(&p).expect("meta").permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&p, perms).expect("chmod");
+            p
+        };
+
+        let mock_shim_preset = AgentPreset {
+            id: "mock-shim".into(),
+            name: "Mock Shim".into(),
+            command: shim_path.to_string_lossy().into_owned(),
+            args: vec!["--flag".into()],
+            launch_mode: Some(LaunchMode::ViaShell),
+            env: std::collections::BTreeMap::new(),
+            icon: "terminal".into(),
+            prompt_mode: engine_protocol::PromptMode::Positional,
+            prompt_flag: None,
+            resume_args: vec!["--resume".into()],
+            yolo_args: vec!["--yolo".into()],
+            working_patterns: vec![],
+            needs_input_patterns: vec![],
+            done_patterns: vec![],
+        };
+        let missing_preset = AgentPreset {
+            id: "mock-missing".into(),
+            name: "Missing Binary".into(),
+            command: "keel-definitely-missing-agent-binary-xyz".into(),
+            args: vec![],
+            launch_mode: Some(LaunchMode::Direct),
+            env: std::collections::BTreeMap::new(),
+            icon: "terminal".into(),
+            prompt_mode: engine_protocol::PromptMode::Positional,
+            prompt_flag: None,
+            resume_args: vec![],
+            yolo_args: vec![],
+            working_patterns: vec![],
+            needs_input_patterns: vec![],
+            done_patterns: vec![],
+        };
+
+        let cfg = AppConfig {
+            agent_presets: vec![mock_shim_preset, missing_preset],
+            ..Default::default()
+        };
+        let engine = Engine::with_paths(
+            cfg,
+            Some(&tmp.path().join("state.sqlite")),
+            tmp.path().join("worktrees"),
+        )
+        .expect("engine");
+        let proj = engine.add_project(repo).expect("add project");
+        let wts = engine.list_worktrees(Some(&proj.id)).expect("list wt");
+        let wt_id = wts[0].id.clone();
+
+        // Missing binary fails immediately with clear EngineError::Agent message.
+        let missing_err = engine
+            .launch_agent(&wt_id, "mock-missing", None, 80, 24)
+            .expect_err("missing CLI must error cleanly");
+        assert!(missing_err
+            .to_string()
+            .contains("not installed or not found"));
+
+        // Mocked .cmd/.sh shim with resume + yolo launches via-shell and produces diagnostics.
+        let mut events = engine.subscribe_events();
+        let sess = engine
+            .launch_agent_with_options(
+                &wt_id,
+                "mock-shim",
+                Some("hello".into()),
+                true,
+                true,
+                Some(LaunchMode::ViaShell),
+                90,
+                25,
+            )
+            .expect("launch mock shim");
+        assert_eq!(sess.launch_mode, Some(LaunchMode::ViaShell));
+
+        let diag = tokio::time::timeout(std::time::Duration::from_secs(8), async {
+            loop {
+                match events.recv().await {
+                    Ok(EngineEvent::SessionClosed {
+                        session_id,
+                        diagnostics: Some(d),
+                        ..
+                    }) if session_id == sess.id => return d,
+                    Ok(_) => continue,
+                    Err(e) => panic!("event error: {e}"),
+                }
+            }
+        })
+        .await
+        .expect("session close diagnostics");
+
+        assert_eq!(diag.exit_code, Some(0));
+        assert!(diag.args.contains(&"--flag".to_string()));
+        assert!(diag.args.contains(&"--resume".to_string()));
+        assert!(diag.args.contains(&"--yolo".to_string()));
+        assert!(diag.args.contains(&"hello".to_string()));
+        let combined = diag.last_output_lines.join("\n");
+        assert!(combined.contains("SHIM_INVOKED:"), "lines: {combined}");
     }
 }

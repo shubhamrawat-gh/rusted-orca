@@ -401,18 +401,42 @@ fn list_agent_presets(state: State<'_, AppState>) -> Vec<AgentPreset> {
 }
 
 #[tauri::command]
+fn terminal_diagnostics(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<engine_protocol::TerminalDiagnostics, String> {
+    state
+        .engine
+        .terminal_diagnostics(&session_id)
+        .map_err(|e| e.to_string())
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
 async fn launch_agent(
     state: State<'_, AppState>,
     worktree_id: String,
     preset_id: String,
     prompt: Option<String>,
+    resume: Option<bool>,
+    yolo: Option<bool>,
+    launch_mode: Option<engine_protocol::LaunchMode>,
     cols: u16,
     rows: u16,
 ) -> Result<TerminalSessionInfo, String> {
     let engine = state.engine.clone();
     tauri::async_runtime::spawn_blocking(move || {
         engine
-            .launch_agent(&worktree_id, &preset_id, prompt, cols, rows)
+            .launch_agent_with_options(
+                &worktree_id,
+                &preset_id,
+                prompt,
+                resume.unwrap_or(false),
+                yolo.unwrap_or(false),
+                launch_mode,
+                cols,
+                rows,
+            )
             .map_err(|e| e.to_string())
     })
     .await
@@ -978,6 +1002,7 @@ fn main() {
     let event_engine = engine.clone();
     let ipc_engine = engine.clone();
     let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
@@ -1051,6 +1076,7 @@ fn main() {
             attach_terminal,
             detach_terminal,
             close_terminal,
+            terminal_diagnostics,
             save_worktree_layout,
             list_agent_presets,
             launch_agent,

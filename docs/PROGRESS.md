@@ -199,3 +199,21 @@
   - `cargo +stable-x86_64-pc-windows-gnu test --workspace`: passed (`43` tests passed, `0` failed across all crates incl. `520` `text_order` + `457` `quick_open_target` recorded cases).
   - `cargo tauri build --target x86_64-pc-windows-gnu --no-bundle`: passed (`keel-app.exe` = `12,889,600` B / `12.29 MiB`; launched cleanly with `HasExited=False`, `HWND=2557308`, host RSS `54.95 MiB`).
   - `bash scripts/check-rebrand.sh`: passed (`OK: rebrand check passed (0 matches).`).
+
+## Stage 3 C0 — Native CLI and provider catalog foundation
+
+- Verified the Stage 2 precondition. The Chromium/xterm suite passed 6 scenarios, including one-click launch, split launch, copy and paste, multiline Unicode, and terminal diagnostics. The Windows PTY compatibility matrix passed 7 scenarios, including the installed Codex and Claude Code binaries. PowerShell 7 was unavailable. The Codex probe stayed active and rendered its prompt after emitting 2,695 bytes.
+- Hardened the terminal clipboard's Unicode chunk boundaries and corrected multiline echo in the browser preview. Removed vendor credential discovery and copying. Fresh CLI profiles use vendor sign-in and Windows Codex uses `--no-daemon` for an isolated profile. [Bugfix log](BUGFIX_LOG.md) · [Authentication policy](AUTH_POLICY.md)
+- Added the Rust workspace packages, versioned chat events, and an independently compressed Models.dev catalog. The packer reported 329 providers, 10,056 models, and 913,262 packed bytes. `keel models` reads the catalog offline. C1 starts provider connections and records adapter evidence. [Agent study](AGENT_STUDY.md) · [Provider verification](PROVIDERS.md)
+- Moved the existing CLI to `crates/keel-cli` and preserved its desktop commands. The standalone Ratatui frame draws before Tokio, catalog parsing, or desktop IPC. `keel --version` and `keel --bench-startup` have synchronous dispatch. [Startup measurements](BENCHMARKS.md#stage-3-c0-cli-startup)
+
+### Verification commands
+
+- `pnpm --dir ui check` and `pnpm --dir ui build` passed. Vite reported the existing large-chunk warning.
+- `node --test ui/tests/*.test.ts` passed 10 tests. `node scripts/term-compat/ui-e2e-compat.mjs` passed 6 scenarios.
+- The Windows `term_compat.exe` probe produced the shell and agent matrix. [Compatibility matrix](TERMINAL_COMPAT.md)
+- `cargo fmt --all -- --check`, `cargo clippy --offline --locked --workspace --all-targets -- -D warnings`, and `cargo test --offline --locked --workspace --no-fail-fast` passed on the Windows GNU toolchain. The 81 tests include all catalog model blocks and the existing CLI-to-desktop RPC flow. The desktop test link emitted a duplicate-manifest warning and the test executable started successfully.
+- `cargo build --offline --locked -p keel-cli --release` passed on Windows. The executable reported `keel 0.1.0`, listed 329 providers with `keel models --json` and listed 43 OpenAI catalog models with `keel models openai --json`.
+- `cargo build --locked -p keel-cli --release` passed on Alpine Linux under WSL2. A real PTY probe verified that a bare `keel` invocation drew the first frame and exited successfully on Escape.
+- Hyperfine measured a 26.0 ms Windows warm frame and a 25.3 ms Windows `--version`, above the C0 targets. Details and the remaining startup gate are in [Benchmarks](BENCHMARKS.md#stage-3-c0-cli-startup).
+- `bash scripts/check-rebrand.sh` passed on the staged tree exported with `git checkout-index`. The same command in the working directory reported matches in the unrelated untracked `website/` directory.

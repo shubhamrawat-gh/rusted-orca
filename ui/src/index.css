@@ -272,7 +272,7 @@ body,
   background: color-mix(in srgb, var(--worktree-sidebar-foreground) 4.5%, transparent);
 }
 .dark .worktree-sidebar-card-hover:hover {
-  background: color-mix(in srgb, var(--worktree-sidebar-foreground) 5.5%, transparent);
+  background: color-mix(in srgb, #ffffff 6%, transparent);
 }
 
 [data-worktree-card-surface][data-worktree-card-active='primary'] {
@@ -280,8 +280,8 @@ body,
   background: color-mix(in srgb, var(--worktree-sidebar-foreground) 7.5%, transparent);
 }
 .dark [data-worktree-card-surface][data-worktree-card-active='primary'] {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--worktree-sidebar-foreground) 9%, transparent);
+  border-color: rgb(255 255 255 / 0.1);
+  background: #141416;
 }
 
 /* Editor / Diff Header */

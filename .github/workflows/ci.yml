@@ -111,4 +111,4 @@ jobs:
       - name: Build Tauri bundle & CLI
         run: |
           cargo tauri build --ci
-          cargo build -p cli --release
+          cargo build -p keel-cli --release

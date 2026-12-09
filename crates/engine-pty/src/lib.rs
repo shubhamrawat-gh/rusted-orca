@@ -1,6 +1,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod head_tail;
+pub mod queries;
 pub mod session;
 pub mod shells;
 pub mod tty_input;
@@ -9,6 +10,7 @@ use std::collections::VecDeque;
 
 use thiserror::Error;
 
+pub use queries::{strip_queries_for_replay, TerminalQueryMonitor};
 pub use session::{
     resolve_program_path, AttachedStream, OutputTap, PtyEvent, PtyManager, SpawnSessionConfig,
 };
@@ -77,6 +79,21 @@ impl ByteRingBuffer {
         let take = self.buf.len().min(max_bytes);
         let skip = self.buf.len() - take;
         self.buf.iter().skip(skip).copied().collect()
+    }
+
+    pub fn snapshot_tail_utf8(&self, max_bytes: usize) -> Vec<u8> {
+        let mut out = self.snapshot_tail(max_bytes);
+        if self.buf.len() > out.len() {
+            let drop = out
+                .iter()
+                .take(3)
+                .take_while(|&&b| (b & 0b1100_0000) == 0b1000_0000)
+                .count();
+            if drop > 0 {
+                out.drain(..drop);
+            }
+        }
+        out
     }
 
     pub fn snapshot_all(&self) -> Vec<u8> {

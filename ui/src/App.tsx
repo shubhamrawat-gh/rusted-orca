@@ -7,7 +7,9 @@ import { subscribeEngineEvents, useAppStore } from './store/useAppStore';
 import { RightSidebarToggle, TitlebarLeftControls, WindowControls } from './components/chrome/WindowChrome';
 import { WorktreeSidebar } from './components/sidebar/WorktreeSidebar';
 import { TabBar } from './components/workspace/TabBar';
+import { AgentToolbar } from './components/workspace/AgentToolbar';
 import { SplitTree } from './components/workspace/SplitTree';
+import { TerminalDiagnosticsModal } from './components/modals/TerminalDiagnosticsModal';
 import { Landing } from './components/workspace/Landing';
 import { SplitPaneLanding } from './components/workspace/SplitPaneLanding';
 import { RightSidebar } from './components/inspector/RightSidebar';
@@ -142,6 +144,25 @@ export function App(): React.JSX.Element {
           state.openModal('create-worktree');
         }
         return;
+      }
+
+      if (ev.ctrlKey && ev.altKey && !ev.shiftKey && !ev.metaKey && !ev.getModifierState?.('AltGraph')) {
+        const digitMatch = /^Digit([1-9])$/.exec(ev.code);
+        if (digitMatch) {
+          const index = Number(digitMatch[1]) - 1;
+          const disabled = new Set(state.config.agents.disabled_agents);
+          const visible = state.presets.filter((p) => !disabled.has(p.id));
+          const target = visible[index];
+          if (target) {
+            ev.preventDefault();
+            if (target.id === 'shell') {
+              void state.spawnNewTab();
+            } else {
+              state.triggerAgentPreset(target.id);
+            }
+            return;
+          }
+        }
       }
 
       if (state.activeView !== 'terminal') {
@@ -355,6 +376,7 @@ export function App(): React.JSX.Element {
                     sessionsById={sessionsById}
                     zoomedPaneId={activeLayout.zoomedPaneId}
                   />
+                  <AgentToolbar />
 
                   {showFanOutActive && fanOutView && effectiveFanOutNode ? (
                     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -465,6 +487,7 @@ export function App(): React.JSX.Element {
       <WorktreeJumpPalette />
       <QuickOpen />
       <WorkspaceModals />
+      <TerminalDiagnosticsModal />
       <Toaster theme={config.theme} position="bottom-right" />
     </div>
   );

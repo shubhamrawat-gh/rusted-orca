@@ -73,7 +73,7 @@ Keel compiles as a 9-crate Rust workspace (`unsafe_code = "deny"`, `mimalloc` gl
 | `crates/engine-core` | UI-agnostic `Engine`, debounced `notify` filesystem watchers, confined file explorer, quick-open ranking, voice/account helpers, and Resource HUD |
 | `crates/engine-ipc` | Cross-platform local named-pipe / Unix-domain-socket JSON-RPC server |
 | `crates/app` | Tauri v2 desktop binary (`keel-app`) with raw binary terminal channels and strict CSP |
-| `crates/cli` | Standalone thin CLI binary (`keel`) |
+| `crates/keel-cli` | Native terminal UI and workspace commands (`keel`) |
 | `ui/` | React 19 + Vite + `xterm.js` 6 (WebGL on visible panes) + lazy-loaded CodeMirror 6 |
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the threading model and security boundaries, and [`docs/PORTED_UNITS.md`](docs/PORTED_UNITS.md) for verified recorded-parity fixtures.

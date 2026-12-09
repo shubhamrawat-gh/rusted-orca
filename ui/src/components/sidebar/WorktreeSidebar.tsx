@@ -39,6 +39,23 @@ function dominantStatus(wtSessions: TerminalSessionInfo[]): AgentStatus | null {
   return null;
 }
 
+const SESSION_BADGE_RANK: Record<AgentStatus, number> = {
+  'needs-input': 0,
+  working: 1,
+  done: 2,
+  idle: 3,
+  exited: 4
+};
+
+function orderSessionsForLogos(wtSessions: TerminalSessionInfo[]): TerminalSessionInfo[] {
+  return [...wtSessions].sort((a, b) => {
+    const aAgent = a.agent_preset && a.agent_preset !== 'shell' ? 0 : 1;
+    const bAgent = b.agent_preset && b.agent_preset !== 'shell' ? 0 : 1;
+    if (aAgent !== bAgent) return aAgent - bAgent;
+    return (SESSION_BADGE_RANK[a.agent_status] ?? 9) - (SESSION_BADGE_RANK[b.agent_status] ?? 9);
+  });
+}
+
 export function WorktreeSidebar(): React.JSX.Element | null {
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const sidebarWidth = useAppStore((s) => s.sidebarWidth);
@@ -60,6 +77,7 @@ export function WorktreeSidebar(): React.JSX.Element | null {
   const openModal = useAppStore((s) => s.openModal);
   const openSettings = useAppStore((s) => s.openSettings);
   const triggerAgentPreset = useAppStore((s) => s.triggerAgentPreset);
+  const jumpToSession = useAppStore((s) => s.jumpToSession);
   const spawnNewTab = useAppStore((s) => s.spawnNewTab);
   const renameWorktree = useAppStore((s) => s.renameWorktree);
   const setRenamingWorktreeId = useAppStore((s) => s.setRenamingWorktreeId);
@@ -414,11 +432,67 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                             <span className="flex shrink-0 items-center gap-1.5 text-[10px] tabular-nums">
                               {wt.status.ahead > 0 ? <span>↑{wt.status.ahead}</span> : null}
                               {wt.status.behind > 0 ? <span>↓{wt.status.behind}</span> : null}
-                              {wtSessions.length > 0 ? (
-                                <span className="rounded bg-worktree-sidebar-foreground/8 px-1 text-foreground/75">
-                                  {wtSessions.length}
-                                </span>
-                              ) : null}
+                              {wtSessions.length > 0 ? (() => {
+                                const ordered = orderSessionsForLogos(wtSessions);
+                                const shown = ordered.slice(0, 4);
+                                const overflow = ordered.length - shown.length;
+                                return (
+                                  <span
+                                    data-worktree-agent-stack=""
+                                    className="inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-1 py-0.5"
+                                  >
+                                    {shown.map((sess) => {
+                                      const st = sess.agent_status;
+                                      return (
+                                        <button
+                                          key={sess.id}
+                                          type="button"
+                                          data-agent-logo={sess.agent_preset ?? sess.shell}
+                                          data-agent-status={st}
+                                          title={`${sess.title || sess.shell} · ${st} (click to focus)`}
+                                          onClick={(ev) => {
+                                            ev.stopPropagation();
+                                            jumpToSession(wt.id, sess.id);
+                                          }}
+                                          className={cn(
+                                            'relative inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm transition-transform hover:scale-110',
+                                            st === 'idle' && 'opacity-80 hover:opacity-100',
+                                            st === 'exited' && 'opacity-70'
+                                          )}
+                                        >
+                                          <AgentPresetIcon
+                                            presetId={sess.agent_preset}
+                                            command={sess.shell}
+                                            name={sess.title}
+                                            size={13}
+                                          />
+                                          {st === 'working' ||
+                                          st === 'needs-input' ||
+                                          st === 'done' ||
+                                          st === 'exited' ? (
+                                            <span
+                                              aria-hidden
+                                              className={cn(
+                                                'pointer-events-none absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-1 ring-worktree-sidebar',
+                                                st === 'working' && 'bg-agent-working animate-pulse',
+                                                st === 'needs-input' &&
+                                                  'bg-agent-question animate-pulse',
+                                                st === 'done' && 'bg-status-success',
+                                                st === 'exited' && 'bg-destructive'
+                                              )}
+                                            />
+                                          ) : null}
+                                        </button>
+                                      );
+                                    })}
+                                    {overflow > 0 ? (
+                                      <span className="px-0.5 font-mono text-[9.5px] text-foreground/70">
+                                        +{overflow}
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                );
+                              })() : null}
                             </span>
                           </div>
                         </div>

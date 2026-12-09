@@ -54,6 +54,7 @@ export function WorktreeJumpPalette(): React.JSX.Element | null {
   const installAgentCli = useAppStore((s) => s.installAgentCli);
   const openModal = useAppStore((s) => s.openModal);
   const openSettings = useAppStore((s) => s.openSettings);
+  const openTerminalDiagnostics = useAppStore((s) => s.openTerminalDiagnostics);
   const toggleTheme = useAppStore((s) => s.toggleTheme);
   const toggleNotificationsMuted = useAppStore((s) => s.toggleNotificationsMuted);
   const toggleRightSidebar = useAppStore((s) => s.toggleRightSidebar);
@@ -134,6 +135,13 @@ export function WorktreeJumpPalette(): React.JSX.Element | null {
         run: () => openModal('fan-out')
       },
       {
+        id: 'cmd-terminal-diagnostics',
+        category: 'command',
+        label: 'Terminal diagnostics',
+        detail: 'Inspect resolved command, launch mode, env keys, PTY size, renderer, and queries',
+        run: () => openTerminalDiagnostics()
+      },
+      {
         id: 'cmd-theme',
         category: 'command',
         label: `Switch to ${config.theme === 'dark' ? 'Light' : 'Dark'} Theme`,
@@ -184,14 +192,16 @@ export function WorktreeJumpPalette(): React.JSX.Element | null {
     }
 
     const catalogById = new Map(agentCatalog.map((c) => [c.id, c]));
-    for (const p of presets) {
+    presets.forEach((p, idx) => {
       const entry = catalogById.get(p.id);
       const missing = entry?.installed === false;
+      const shortcut = idx < 9 ? `Ctrl+Alt+${idx + 1}` : undefined;
       out.push({
         id: `agent-${p.id}`,
         category: 'agent',
         label: `Launch ${p.name}`,
-        detail: missing ? `${p.command} · not installed` : p.command,
+        detail: missing ? `${p.command} · not installed` : `${p.command} · 1-click tab`,
+        shortcut,
         presetId: p.id,
         presetCommand: p.command,
         presetName: p.name,
@@ -204,7 +214,31 @@ export function WorktreeJumpPalette(): React.JSX.Element | null {
         },
         run: () => triggerAgentPreset(p.id)
       });
-    }
+      if (!missing && p.id !== 'shell') {
+        if (p.resume_args && p.resume_args.length > 0) {
+          out.push({
+            id: `agent-resume-${p.id}`,
+            category: 'agent',
+            label: `Resume last ${p.name} session`,
+            detail: `${p.command} ${p.resume_args.join(' ')}`,
+            presetId: p.id,
+            presetCommand: p.command,
+            presetName: p.name,
+            run: () => triggerAgentPreset(p.id, { resume: true })
+          });
+        }
+        out.push({
+          id: `agent-prompt-${p.id}`,
+          category: 'agent',
+          label: `Open ${p.name} with prompt…`,
+          detail: `${p.command} · prompt modal`,
+          presetId: p.id,
+          presetCommand: p.command,
+          presetName: p.name,
+          run: () => triggerAgentPreset(p.id, { openPromptModal: true })
+        });
+      }
+    });
 
     return out;
   }, [
@@ -216,6 +250,7 @@ export function WorktreeJumpPalette(): React.JSX.Element | null {
     jumpToSession,
     openModal,
     openSettings,
+    openTerminalDiagnostics,
     presets,
     projects,
     selectWorktree,

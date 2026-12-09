@@ -38,6 +38,14 @@ pub enum PromptMode {
     None,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum LaunchMode {
+    #[default]
+    ViaShell,
+    Direct,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentPreset {
     pub id: String,
@@ -46,6 +54,8 @@ pub struct AgentPreset {
     #[serde(default)]
     pub args: Vec<String>,
     #[serde(default)]
+    pub launch_mode: Option<LaunchMode>,
+    #[serde(default)]
     pub env: BTreeMap<String, String>,
     #[serde(default = "default_preset_icon")]
     pub icon: String,
@@ -53,6 +63,10 @@ pub struct AgentPreset {
     pub prompt_mode: PromptMode,
     #[serde(default)]
     pub prompt_flag: Option<String>,
+    #[serde(default)]
+    pub resume_args: Vec<String>,
+    #[serde(default)]
+    pub yolo_args: Vec<String>,
     #[serde(default)]
     pub working_patterns: Vec<String>,
     #[serde(default)]
@@ -234,6 +248,36 @@ pub struct TerminalSessionInfo {
     pub buffer_capacity: usize,
     pub agent_preset: Option<String>,
     pub agent_status: AgentStatus,
+    #[serde(default)]
+    pub exit_code: Option<u32>,
+    #[serde(default)]
+    pub launch_mode: Option<LaunchMode>,
+    #[serde(default)]
+    pub resolved_command: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TerminalDiagnostics {
+    pub session_id: String,
+    pub worktree_id: String,
+    pub title: String,
+    pub launch_mode: String,
+    pub program: String,
+    pub resolved_command: String,
+    pub args: Vec<String>,
+    pub cwd: String,
+    pub final_env_keys: Vec<String>,
+    pub cols: u16,
+    pub rows: u16,
+    pub bytes_in: u64,
+    pub bytes_out: u64,
+    pub last_resize: Option<String>,
+    pub last_queries: Vec<String>,
+    pub exit_code: Option<u32>,
+    pub spawn_error: Option<String>,
+    pub last_output_lines: Vec<String>,
+    pub exited_early: bool,
+    pub uptime_ms: u64,
 }
 
 /// A selectable host shell profile detected on the machine.
@@ -382,6 +426,14 @@ fn windows_extra_cli_dirs() -> Vec<std::path::PathBuf> {
 
 /// Resolves an executable command on `PATH` (plus Windows `PATHEXT` and standard user CLI folders).
 pub fn resolve_executable_path(command: &str) -> Option<std::path::PathBuf> {
+    resolve_executable_path_with_search(command, None)
+}
+
+/// Resolves an executable command using an optional `PATH` override ahead of process `PATH`.
+pub fn resolve_executable_path_with_search(
+    command: &str,
+    path_override: Option<&std::ffi::OsStr>,
+) -> Option<std::path::PathBuf> {
     let clean = command.trim();
     if clean.is_empty() || clean == "auto" {
         return None;
@@ -416,9 +468,17 @@ pub fn resolve_executable_path(command: &str) -> Option<std::path::PathBuf> {
             return None;
         }
 
-        let mut search_dirs: Vec<std::path::PathBuf> = std::env::var_os("PATH")
-            .map(|p| std::env::split_paths(&p).collect())
+        let mut search_dirs: Vec<std::path::PathBuf> = path_override
+            .map(std::env::split_paths)
+            .map(Iterator::collect)
             .unwrap_or_default();
+        if let Some(proc_path) = std::env::var_os("PATH") {
+            for d in std::env::split_paths(&proc_path) {
+                if !search_dirs.iter().any(|existing| existing == &d) {
+                    search_dirs.push(d);
+                }
+            }
+        }
         for extra in windows_extra_cli_dirs() {
             if !search_dirs.iter().any(|d| d == &extra) {
                 search_dirs.push(extra);
@@ -450,8 +510,18 @@ pub fn resolve_executable_path(command: &str) -> Option<std::path::PathBuf> {
         if direct.components().count() > 1 {
             return is_real_executable(&direct).then_some(direct);
         }
-        let path_var = std::env::var_os("PATH")?;
-        for dir in std::env::split_paths(&path_var) {
+        let mut search_dirs: Vec<std::path::PathBuf> = path_override
+            .map(std::env::split_paths)
+            .map(Iterator::collect)
+            .unwrap_or_default();
+        if let Some(path_var) = std::env::var_os("PATH") {
+            for dir in std::env::split_paths(&path_var) {
+                if !search_dirs.iter().any(|d| d == &dir) {
+                    search_dirs.push(dir);
+                }
+            }
+        }
+        for dir in search_dirs {
             let candidate = dir.join(clean);
             if is_real_executable(&candidate) {
                 return Some(candidate);
@@ -547,6 +617,8 @@ pub enum EngineEvent {
     SessionClosed {
         session_id: String,
         exit_code: Option<u32>,
+        #[serde(default)]
+        diagnostics: Option<Box<TerminalDiagnostics>>,
     },
     AgentStatusChanged {
         session_id: String,

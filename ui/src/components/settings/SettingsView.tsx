@@ -381,6 +381,46 @@ export function SettingsView(): React.JSX.Element {
                     className="h-9 w-full rounded-md border border-input bg-background px-2.5 font-mono text-xs text-foreground outline-none"
                   />
                 </label>
+
+                <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
+                  <label className="space-y-1.5 text-xs">
+                    <span className="font-medium text-foreground">Terminal Right-Click Action</span>
+                    <select
+                      value={draft.terminal_right_click_action}
+                      onChange={(e) =>
+                        setDraft({ ...draft, terminal_right_click_action: e.target.value })
+                      }
+                      className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground outline-none"
+                    >
+                      <option value="menu">Context menu (Copy, Paste, Diagnostics)</option>
+                      <option value="paste">Paste directly</option>
+                    </select>
+                  </label>
+                  <div className="flex flex-col justify-end gap-2 text-xs">
+                    <label className="inline-flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={draft.terminal_copy_on_select}
+                        onChange={(e) =>
+                          setDraft({ ...draft, terminal_copy_on_select: e.target.checked })
+                        }
+                        className="size-3.5 accent-keel-accent"
+                      />
+                      <span>Copy selected terminal text automatically</span>
+                    </label>
+                    <label className="inline-flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={draft.terminal_confirm_multiline_paste}
+                        onChange={(e) =>
+                          setDraft({ ...draft, terminal_confirm_multiline_paste: e.target.checked })
+                        }
+                        className="size-3.5 accent-keel-accent"
+                      />
+                      <span>Confirm before multi-line paste</span>
+                    </label>
+                  </div>
+                </div>
               </section>
             ) : null}
 

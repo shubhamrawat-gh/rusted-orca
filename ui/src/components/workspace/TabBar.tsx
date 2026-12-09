@@ -87,6 +87,7 @@ export function TabBar({
             return (
               <div
                 key={tab.id}
+                data-keel-tab={tab.id}
                 draggable
                 onDragStart={() => setDragTabId(tab.id)}
                 onDragOver={(e) => {

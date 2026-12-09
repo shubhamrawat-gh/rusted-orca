@@ -1,11 +1,12 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use engine_platform::ProcessTreeGuard;
-use engine_protocol::{AgentStatus, TerminalSessionInfo};
+use engine_platform::{build_child_base_env, real_user_path_os, ProcessTreeGuard};
+use engine_protocol::{AgentStatus, LaunchMode, TerminalDiagnostics, TerminalSessionInfo};
 use parking_lot::{Condvar, Mutex, RwLock};
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use tokio::runtime::Runtime;
@@ -14,6 +15,7 @@ use tracing::{debug, warn};
 use uuid::Uuid;
 
 use crate::head_tail::format_head_tail;
+use crate::queries::{strip_queries_for_replay, TerminalQueryMonitor};
 #[cfg(windows)]
 use crate::tty_input::WindowsTtyInputNormalizer;
 use crate::{ByteRingBuffer, PtyError};
@@ -47,6 +49,7 @@ pub struct SpawnSessionConfig {
     pub rows: u16,
     pub scrollback_cap_bytes: usize,
     pub agent_preset: Option<String>,
+    pub launch_mode: Option<LaunchMode>,
     pub output_tap: Option<OutputTap>,
 }
 
@@ -63,6 +66,7 @@ impl std::fmt::Debug for SpawnSessionConfig {
             .field("rows", &self.rows)
             .field("scrollback_cap_bytes", &self.scrollback_cap_bytes)
             .field("agent_preset", &self.agent_preset)
+            .field("launch_mode", &self.launch_mode)
             .field("has_output_tap", &self.output_tap.is_some())
             .finish()
     }
@@ -73,6 +77,7 @@ pub enum PtyEvent {
     SessionExited {
         session_id: String,
         exit_code: Option<u32>,
+        diagnostics: TerminalDiagnostics,
     },
 }
 
@@ -161,6 +166,18 @@ impl OutputShared {
         self.flush_notify.notify_one();
     }
 
+    fn wait_eof(&self, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        let mut guard = self.state.lock();
+        while !guard.eof && !guard.closed {
+            let now = Instant::now();
+            if now >= deadline {
+                break;
+            }
+            let _ = self.backpressure_cv.wait_for(&mut guard, deadline - now);
+        }
+    }
+
     fn attach(&self, max_replay_bytes: usize) -> (u64, Vec<u8>, mpsc::Receiver<Vec<u8>>) {
         let (tx, rx) = mpsc::channel(PTY_SUBSCRIBER_QUEUE_DEPTH);
         let mut guard = self.state.lock();
@@ -169,7 +186,7 @@ impl OutputShared {
         // Clear any unsent staged bytes since `snapshot_tail` already contains every read byte.
         guard.staged.clear();
         guard.subscriber_tx = Some(tx);
-        let replay = guard.ring.snapshot_tail(max_replay_bytes);
+        let replay = strip_queries_for_replay(&guard.ring.snapshot_tail_utf8(max_replay_bytes));
         self.backpressure_cv.notify_all();
         self.flush_notify.notify_one();
         (id, replay, rx)
@@ -294,6 +311,21 @@ struct SessionMeta {
     agent_status: AgentStatus,
 }
 
+struct SessionDiagnosticsState {
+    launch_mode: LaunchMode,
+    program: String,
+    resolved_command: String,
+    args: Vec<String>,
+    cwd: String,
+    final_env_keys: Vec<String>,
+    last_resize: Option<String>,
+    last_queries: Vec<String>,
+    exit_code: Option<u32>,
+    spawn_error: Option<String>,
+    started_at: Instant,
+    ended_at: Option<Instant>,
+}
+
 struct PtyWriter {
     inner: Box<dyn Write + Send>,
     #[cfg(windows)]
@@ -303,6 +335,9 @@ struct PtyWriter {
 struct PtySession {
     id: String,
     meta: Mutex<SessionMeta>,
+    diagnostics: Mutex<SessionDiagnosticsState>,
+    bytes_in: AtomicU64,
+    bytes_out: AtomicU64,
     master: Mutex<Box<dyn MasterPty + Send>>,
     writer: Mutex<Option<PtyWriter>>,
     killer: Mutex<Option<Box<dyn ChildKiller + Send + Sync>>>,
@@ -313,6 +348,7 @@ struct PtySession {
 impl PtySession {
     fn info(&self) -> TerminalSessionInfo {
         let meta = self.meta.lock();
+        let diag = self.diagnostics.lock();
         let (buffer_bytes, buffer_capacity) = self.output.stats();
         TerminalSessionInfo {
             id: self.id.clone(),
@@ -325,6 +361,57 @@ impl PtySession {
             buffer_capacity,
             agent_preset: meta.agent_preset.clone(),
             agent_status: meta.agent_status,
+            exit_code: diag.exit_code,
+            launch_mode: Some(diag.launch_mode),
+            resolved_command: Some(diag.resolved_command.clone()),
+        }
+    }
+
+    fn write_raw(&self, bytes: &[u8]) {
+        let mut writer_guard = self.writer.lock();
+        if let Some(pty_writer) = writer_guard.as_mut() {
+            if pty_writer.inner.write_all(bytes).is_ok() {
+                let _ = pty_writer.inner.flush();
+            }
+        }
+    }
+
+    fn diagnostics_snapshot(&self) -> TerminalDiagnostics {
+        let meta = self.meta.lock();
+        let diag = self.diagnostics.lock();
+        let (raw_tail, _) = self.output.snapshot_tail(32 * 1024);
+        let last_output_lines = extract_recent_plain_lines(&raw_tail, 40);
+        let elapsed = diag
+            .ended_at
+            .unwrap_or_else(Instant::now)
+            .saturating_duration_since(diag.started_at)
+            .as_millis() as u64;
+        let exited_early = diag.exit_code.is_some_and(|code| code != 0)
+            || (diag.ended_at.is_some() && elapsed < 3_000 && meta.agent_preset.is_some());
+        TerminalDiagnostics {
+            session_id: self.id.clone(),
+            worktree_id: meta.worktree_id.clone(),
+            title: meta.title.clone(),
+            launch_mode: match diag.launch_mode {
+                LaunchMode::ViaShell => "via-shell".into(),
+                LaunchMode::Direct => "direct".into(),
+            },
+            program: diag.program.clone(),
+            resolved_command: diag.resolved_command.clone(),
+            args: diag.args.clone(),
+            cwd: diag.cwd.clone(),
+            final_env_keys: diag.final_env_keys.clone(),
+            cols: meta.cols,
+            rows: meta.rows,
+            bytes_in: self.bytes_in.load(Ordering::Relaxed),
+            bytes_out: self.bytes_out.load(Ordering::Relaxed),
+            last_resize: diag.last_resize.clone(),
+            last_queries: diag.last_queries.clone(),
+            exit_code: diag.exit_code,
+            spawn_error: diag.spawn_error.clone(),
+            last_output_lines,
+            exited_early,
+            uptime_ms: elapsed,
         }
     }
 }
@@ -387,6 +474,7 @@ impl PtyManager {
         let rows = cfg.rows.max(1);
         let session_id = cfg
             .id
+            .clone()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| Uuid::new_v4().to_string());
 
@@ -400,31 +488,32 @@ impl PtyManager {
             })
             .map_err(|e| PtyError::Pty(e.to_string()))?;
 
-        let (resolved_program, resolved_args, extra_path_dir) =
-            resolve_spawn_invocation(&cfg.program, &cfg.args);
-        let mut cmd = CommandBuilder::new(&resolved_program);
-        cmd.args(&resolved_args);
-        cmd.cwd(&cfg.cwd);
-        cmd.env("TERM", "xterm-256color");
-        cmd.env("COLORTERM", "truecolor");
-        if let Some(dir) = extra_path_dir {
-            let base_path = std::env::var_os("PATH").unwrap_or_default();
-            let mut paths: Vec<PathBuf> = std::env::split_paths(&base_path).collect();
-            if !paths.iter().any(|p| p == &dir) {
-                paths.insert(0, dir);
-                if let Ok(joined) = std::env::join_paths(&paths) {
-                    cmd.env("PATH", joined);
+        let effective_launch_mode = match cfg.launch_mode {
+            Some(_) if crate::shells::is_shell_program(&cfg.program) => LaunchMode::Direct,
+            Some(mode) => mode,
+            None => {
+                if cfg!(windows) && !crate::shells::is_shell_program(&cfg.program) {
+                    LaunchMode::ViaShell
+                } else {
+                    LaunchMode::Direct
                 }
             }
+        };
+
+        let spec = build_spawn_command_spec(&cfg, effective_launch_mode);
+        let mut cmd = CommandBuilder::new(&spec.spawn_program);
+        cmd.args(&spec.spawn_args);
+        cmd.cwd(&cfg.cwd);
+        for (k, v) in &spec.env_pairs {
+            cmd.env(k, v);
         }
-        for (k, v) in &cfg.env {
+        for (k, v) in &spec.wrapper_env {
             cmd.env(k, v);
         }
 
-        let mut child = pair
-            .slave
-            .spawn_command(cmd)
-            .map_err(|e| PtyError::Pty(format!("failed to spawn {}: {e}", cfg.program)))?;
+        let mut child = pair.slave.spawn_command(cmd).map_err(|e| {
+            PtyError::Pty(format!("failed to spawn {}: {e}", spec.resolved_display))
+        })?;
         // Drop slave immediately so EOF propagates once the child process exits.
         drop(pair.slave);
 
@@ -461,6 +550,22 @@ impl PtyManager {
                 agent_preset: cfg.agent_preset,
                 agent_status: AgentStatus::Idle,
             }),
+            diagnostics: Mutex::new(SessionDiagnosticsState {
+                launch_mode: effective_launch_mode,
+                program: cfg.program.clone(),
+                resolved_command: spec.resolved_display,
+                args: cfg.args.clone(),
+                cwd: cfg.cwd.to_string_lossy().into_owned(),
+                final_env_keys: spec.final_env_keys,
+                last_resize: None,
+                last_queries: Vec::new(),
+                exit_code: None,
+                spawn_error: None,
+                started_at: Instant::now(),
+                ended_at: None,
+            }),
+            bytes_in: AtomicU64::new(0),
+            bytes_out: AtomicU64::new(0),
             master: Mutex::new(pair.master),
             writer: Mutex::new(Some(PtyWriter {
                 inner: writer,
@@ -486,8 +591,7 @@ impl PtyManager {
             .name(format!("keel-pty-rd-{:.8}", session_id))
             .spawn(move || {
                 let mut buf = vec![0u8; PTY_READ_CHUNK_BYTES];
-                #[cfg(windows)]
-                let mut init_cpr_handled = false;
+                let mut query_monitor = TerminalQueryMonitor::new();
                 loop {
                     match reader.read(&mut buf) {
                         Ok(0) => {
@@ -495,29 +599,18 @@ impl PtyManager {
                             break;
                         }
                         Ok(n) => {
-                            #[cfg(windows)]
-                            if !init_cpr_handled {
-                                init_cpr_handled = true;
-                                if !reader_session.output.has_subscriber() {
-                                    if let Some(stripped) =
-                                        strip_first_occurrence(&buf[..n], b"\x1b[6n")
-                                    {
-                                        // Answer ConPTY's initial CPR probe when headless so output flushes immediately.
-                                        if let Some(pty_writer) =
-                                            reader_session.writer.lock().as_mut()
-                                        {
-                                            let _ = pty_writer.inner.write_all(b"\x1b[1;1R");
-                                            let _ = pty_writer.inner.flush();
-                                        }
-                                        if let Some(tap) = &output_tap {
-                                            if !stripped.is_empty() {
-                                                tap(&stripped);
-                                            }
-                                        }
-                                        reader_session.output.push_output(&stripped);
-                                        continue;
-                                    }
-                                }
+                            reader_session
+                                .bytes_out
+                                .fetch_add(n as u64, Ordering::Relaxed);
+                            let attached = reader_session.output.has_subscriber();
+                            let (replies, saw_query) =
+                                query_monitor.observe_detected(&buf[..n], !attached);
+                            if saw_query {
+                                reader_session.diagnostics.lock().last_queries =
+                                    query_monitor.recent();
+                            }
+                            for reply in replies {
+                                reader_session.write_raw(&reply);
                             }
                             if let Some(tap) = &output_tap {
                                 tap(&buf[..n]);
@@ -555,12 +648,21 @@ impl PtyManager {
                         None
                     }
                 };
+                // Give the reader thread a brief window to drain trailing output from ConPTY/PTY.
+                wait_session.output.wait_eof(Duration::from_millis(200));
+                {
+                    let mut diag = wait_session.diagnostics.lock();
+                    diag.exit_code = exit_code;
+                    diag.ended_at = Some(Instant::now());
+                }
                 wait_session.meta.lock().agent_status = AgentStatus::Exited;
                 *wait_session.writer.lock() = None;
                 *wait_session.killer.lock() = None;
+                let diag_snapshot = wait_session.diagnostics_snapshot();
                 let _ = wait_events.send(PtyEvent::SessionExited {
                     session_id: wait_session.id.clone(),
                     exit_code,
+                    diagnostics: diag_snapshot,
                 });
             })
             .map_err(|e| {
@@ -589,6 +691,10 @@ impl PtyManager {
             pty_writer.inner.write_all(data)?;
         }
         pty_writer.inner.flush()?;
+        drop(writer_guard);
+        session
+            .bytes_in
+            .fetch_add(data.len() as u64, Ordering::Relaxed);
         Ok(data.len())
     }
 
@@ -609,6 +715,8 @@ impl PtyManager {
         let mut meta = session.meta.lock();
         meta.cols = safe_cols;
         meta.rows = safe_rows;
+        drop(meta);
+        session.diagnostics.lock().last_resize = Some(format!("{safe_cols}x{safe_rows}"));
         Ok(())
     }
 
@@ -712,6 +820,11 @@ impl PtyManager {
         Ok(session.info())
     }
 
+    pub fn diagnostics(&self, session_id: &str) -> Result<TerminalDiagnostics, PtyError> {
+        let session = self.get_session(session_id)?;
+        Ok(session.diagnostics_snapshot())
+    }
+
     pub fn set_agent_status(&self, session_id: &str, status: AgentStatus) {
         if let Ok(session) = self.get_session(session_id) {
             session.meta.lock().agent_status = status;
@@ -771,19 +884,139 @@ fn render_vt100_screen(raw: &[u8], cols: u16, rows: u16) -> String {
     parser.screen().contents()
 }
 
-/// Resolves whether a command or executable path exists on disk / `PATH` (including Windows user CLI dirs).
+/// Resolves whether a command or executable path exists on disk / real user `PATH`.
 pub fn resolve_program_path(program: &str) -> Option<PathBuf> {
-    engine_protocol::resolve_executable_path(program)
+    let real_path = real_user_path_os();
+    engine_protocol::resolve_executable_path_with_search(program, Some(real_path.as_os_str()))
 }
 
-fn resolve_spawn_invocation(
+struct SpawnCommandSpec {
+    spawn_program: String,
+    spawn_args: Vec<String>,
+    resolved_display: String,
+    env_pairs: Vec<(String, String)>,
+    wrapper_env: Vec<(String, String)>,
+    final_env_keys: Vec<String>,
+}
+
+fn build_spawn_command_spec(
+    cfg: &SpawnSessionConfig,
+    effective_mode: LaunchMode,
+) -> SpawnCommandSpec {
+    let resolved_target = resolve_program_path(&cfg.program);
+    let mut env_pairs = build_child_base_env();
+
+    if let Some(parent_dir) = resolved_target.as_ref().and_then(|p| p.parent()) {
+        let existing_path = env_pairs
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+            .map(|(_, v)| std::ffi::OsString::from(v))
+            .unwrap_or_else(|| std::env::var_os("PATH").unwrap_or_default());
+        let mut dirs: Vec<PathBuf> = std::env::split_paths(&existing_path).collect();
+        if !dirs.iter().any(|d| d == parent_dir) {
+            dirs.insert(0, parent_dir.to_path_buf());
+            if let Ok(joined) = std::env::join_paths(&dirs) {
+                if let Some((_, val)) = env_pairs
+                    .iter_mut()
+                    .find(|(k, _)| k.eq_ignore_ascii_case("PATH"))
+                {
+                    *val = joined.to_string_lossy().into_owned();
+                } else {
+                    env_pairs.push(("PATH".into(), joined.to_string_lossy().into_owned()));
+                }
+            }
+        }
+    }
+
+    for (k, v) in &cfg.env {
+        if let Some((_, existing)) = env_pairs.iter_mut().find(|(ek, _)| ek == k) {
+            *existing = v.clone();
+        } else {
+            env_pairs.push((k.clone(), v.clone()));
+        }
+    }
+
+    let mut key_set: BTreeSet<String> = std::env::vars_os()
+        .map(|(k, _)| k.to_string_lossy().into_owned())
+        .collect();
+    for (k, _) in &env_pairs {
+        key_set.insert(k.clone());
+    }
+    let final_env_keys: Vec<String> = key_set.into_iter().collect();
+
+    let resolved_display = resolved_target
+        .as_ref()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| cfg.program.clone());
+
+    if effective_mode == LaunchMode::ViaShell && !crate::shells::is_shell_program(&cfg.program) {
+        let mut wrapper_env = Vec::with_capacity(cfg.args.len() + 2);
+        wrapper_env.push(("KEEL_BIN".into(), resolved_display.clone()));
+        wrapper_env.push(("KEEL_ARGC".into(), cfg.args.len().to_string()));
+        for (idx, arg) in cfg.args.iter().enumerate() {
+            wrapper_env.push((format!("KEEL_ARG_{idx}"), arg.clone()));
+        }
+
+        #[cfg(windows)]
+        if let Some(ps_path) = crate::shells::find_windows_wrapper_shell() {
+            return SpawnCommandSpec {
+                spawn_program: ps_path.to_string_lossy().into_owned(),
+                spawn_args: vec![
+                    "-NoLogo".into(),
+                    "-NoProfile".into(),
+                    "-ExecutionPolicy".into(),
+                    "Bypass".into(),
+                    "-Command".into(),
+                    "$bin = $env:KEEL_BIN; $argc = [int]$env:KEEL_ARGC; $argsList = @(); for($i=0; $i -lt $argc; $i++){ $k = 'KEEL_ARG_' + $i; $v = [Environment]::GetEnvironmentVariable($k); if ($null -ne $v) { $argsList += $v }; Remove-Item ('Env:' + $k) -ErrorAction SilentlyContinue }; Remove-Item Env:KEEL_BIN,Env:KEEL_ARGC -ErrorAction SilentlyContinue; try { & $bin @argsList } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE } elseif (-not $?) { exit 1 }".into(),
+                ],
+                resolved_display,
+                env_pairs,
+                wrapper_env,
+                final_env_keys,
+            };
+        }
+
+        #[cfg(unix)]
+        {
+            let login_shell = crate::shells::resolve_shell(None, None);
+            let mut sh_args = vec![
+                "-l".into(),
+                "-c".into(),
+                "bin=\"$KEEL_BIN\"; unset KEEL_BIN KEEL_ARGC; exec \"$bin\" \"$@\"".into(),
+                "keel-launch".into(),
+            ];
+            sh_args.extend(cfg.args.iter().cloned());
+            return SpawnCommandSpec {
+                spawn_program: login_shell.program,
+                spawn_args: sh_args,
+                resolved_display,
+                env_pairs,
+                wrapper_env: vec![("KEEL_BIN".into(), resolved_display.clone())],
+                final_env_keys,
+            };
+        }
+    }
+
+    let (direct_prog, direct_args) =
+        resolve_direct_invocation(&cfg.program, &cfg.args, resolved_target.as_ref());
+    SpawnCommandSpec {
+        spawn_program: direct_prog,
+        spawn_args: direct_args,
+        resolved_display,
+        env_pairs,
+        wrapper_env: Vec::new(),
+        final_env_keys,
+    }
+}
+
+fn resolve_direct_invocation(
     program: &str,
     args: &[String],
-) -> (String, Vec<String>, Option<PathBuf>) {
+    resolved: Option<&PathBuf>,
+) -> (String, Vec<String>) {
     #[cfg(windows)]
     {
-        if let Some(resolved) = resolve_program_path(program) {
-            let parent_dir = resolved.parent().map(PathBuf::from);
+        if let Some(resolved) = resolved {
             let ext = resolved
                 .extension()
                 .and_then(|e| e.to_str())
@@ -799,14 +1032,12 @@ fn resolve_spawn_invocation(
                 wrapped.push("/c".into());
                 wrapped.push(resolved.to_string_lossy().into_owned());
                 wrapped.extend(args.iter().cloned());
-                return (comspec.to_string_lossy().into_owned(), wrapped, parent_dir);
+                return (comspec.to_string_lossy().into_owned(), wrapped);
             }
             if ext.as_deref() == Some("ps1") {
-                let ps = resolve_program_path("pwsh")
-                    .or_else(|| resolve_program_path("powershell"))
-                    .unwrap_or_else(|| {
-                        PathBuf::from(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
-                    });
+                let ps = crate::shells::find_windows_wrapper_shell().unwrap_or_else(|| {
+                    PathBuf::from(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe")
+                });
                 let mut wrapped = Vec::with_capacity(args.len() + 4);
                 wrapped.push("-NoProfile".into());
                 wrapped.push("-ExecutionPolicy".into());
@@ -814,28 +1045,83 @@ fn resolve_spawn_invocation(
                 wrapped.push("-File".into());
                 wrapped.push(resolved.to_string_lossy().into_owned());
                 wrapped.extend(args.iter().cloned());
-                return (ps.to_string_lossy().into_owned(), wrapped, parent_dir);
+                return (ps.to_string_lossy().into_owned(), wrapped);
             }
-            return (
-                resolved.to_string_lossy().into_owned(),
-                args.to_vec(),
-                parent_dir,
-            );
+            return (resolved.to_string_lossy().into_owned(), args.to_vec());
         }
     }
-    (program.to_string(), args.to_vec(), None)
+    #[cfg(not(windows))]
+    {
+        if let Some(resolved) = resolved {
+            return (resolved.to_string_lossy().into_owned(), args.to_vec());
+        }
+    }
+    (program.to_string(), args.to_vec())
 }
 
-#[cfg(windows)]
-fn strip_first_occurrence(haystack: &[u8], needle: &[u8]) -> Option<Vec<u8>> {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return None;
+fn extract_recent_plain_lines(raw: &[u8], limit: usize) -> Vec<String> {
+    let text = String::from_utf8_lossy(raw);
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\x1b' => match chars.peek().copied() {
+                Some('[') => {
+                    chars.next();
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+                Some(']') => {
+                    chars.next();
+                    while let Some(c) = chars.next() {
+                        if c == '\x07' {
+                            break;
+                        }
+                        if c == '\x1b' && chars.peek() == Some(&'\\') {
+                            chars.next();
+                            break;
+                        }
+                    }
+                }
+                Some(_) => {
+                    chars.next();
+                }
+                None => {}
+            },
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                    let trimmed = cur.trim_end().to_string();
+                    if !trimmed.trim().is_empty() {
+                        lines.push(trimmed);
+                    }
+                    cur.clear();
+                } else {
+                    cur.clear();
+                }
+            }
+            '\n' => {
+                let trimmed = cur.trim_end().to_string();
+                if !trimmed.trim().is_empty() {
+                    lines.push(trimmed);
+                }
+                cur.clear();
+            }
+            c if c.is_control() && c != '\t' => {}
+            c => cur.push(c),
+        }
     }
-    let pos = haystack.windows(needle.len()).position(|w| w == needle)?;
-    let mut out = Vec::with_capacity(haystack.len() - needle.len());
-    out.extend_from_slice(&haystack[..pos]);
-    out.extend_from_slice(&haystack[pos + needle.len()..]);
-    Some(out)
+    let trimmed = cur.trim_end().to_string();
+    if !trimmed.trim().is_empty() {
+        lines.push(trimmed);
+    }
+    let start = lines.len().saturating_sub(limit);
+    lines.drain(..start);
+    lines
 }
 
 #[cfg(test)]
@@ -902,6 +1188,7 @@ mod tests {
                 rows: 24,
                 scrollback_cap_bytes: 64 * 1024,
                 agent_preset: None,
+                launch_mode: None,
                 output_tap: None,
             })
             .expect("spawn pty");
@@ -989,5 +1276,159 @@ mod tests {
         assert!(rendered.contains("spinner 2"));
         assert!(!rendered.contains("spinner 1"));
         assert!(!rendered.contains('\x1b'));
+    }
+
+    #[tokio::test]
+    async fn via_shell_preserves_spaces_exit_code_and_diagnostics() {
+        let mgr = PtyManager::new().expect("create manager");
+        let mut events = mgr.subscribe_events();
+        let tmp_dir = std::env::temp_dir().join(format!("keel pty {}", Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp_dir).expect("mkdir");
+
+        #[cfg(windows)]
+        let script_path = {
+            let p = tmp_dir.join("mock agent.cmd");
+            std::fs::write(
+                &p,
+                "@echo off\r\necho MOCK_ARG:%~1\r\necho LINE_TWO\r\nexit /b 42\r\n",
+            )
+            .expect("write cmd");
+            p
+        };
+        #[cfg(not(windows))]
+        let script_path = {
+            use std::os::unix::fs::PermissionsExt;
+            let p = tmp_dir.join("mock agent.sh");
+            std::fs::write(
+                &p,
+                "#!/bin/sh\necho \"MOCK_ARG:$1\"\necho \"LINE_TWO\"\nexit 42\n",
+            )
+            .expect("write sh");
+            let mut perms = std::fs::metadata(&p).expect("meta").permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&p, perms).expect("chmod");
+            p
+        };
+
+        let info = mgr
+            .spawn_session(SpawnSessionConfig {
+                id: None,
+                worktree_id: "wt-diag".into(),
+                title: Some("Mock Agent".into()),
+                cwd: tmp_dir.clone(),
+                program: script_path.to_string_lossy().into_owned(),
+                args: vec!["hello world".into()],
+                env: vec![],
+                cols: 96,
+                rows: 28,
+                scrollback_cap_bytes: 64 * 1024,
+                agent_preset: Some("codex".into()),
+                launch_mode: Some(LaunchMode::ViaShell),
+                output_tap: None,
+            })
+            .expect("spawn via-shell mock");
+
+        let diag = tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                match events.recv().await {
+                    Ok(PtyEvent::SessionExited {
+                        session_id,
+                        diagnostics,
+                        ..
+                    }) if session_id == info.id => return diagnostics,
+                    Ok(_) => continue,
+                    Err(e) => panic!("event recv closed: {e}"),
+                }
+            }
+        })
+        .await
+        .expect("exit diagnostics within 8s");
+
+        assert_eq!(diag.launch_mode, "via-shell");
+        assert_eq!(diag.exit_code, Some(42));
+        assert!(diag.exited_early);
+        assert!(diag
+            .final_env_keys
+            .iter()
+            .any(|k| k.eq_ignore_ascii_case("PATH")));
+        assert!(diag.final_env_keys.iter().any(|k| k == "TERM"));
+        let joined = diag.last_output_lines.join("\n");
+        assert!(
+            joined.contains("MOCK_ARG:hello world"),
+            "output lines: {joined}"
+        );
+        assert!(joined.contains("LINE_TWO"), "output lines: {joined}");
+
+        let _ = mgr.close_session(&info.id);
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[tokio::test]
+    async fn real_pty_preserves_multiline_unicode_paste_bytes() {
+        let mgr = PtyManager::new().expect("create manager");
+        let cwd = std::env::current_dir().expect("cwd");
+        #[cfg(windows)]
+        let (program, args) = (
+            resolve_shell(Some("powershell"), None).program,
+            vec!["-NoLogo".into(), "-NoProfile".into()],
+        );
+        #[cfg(not(windows))]
+        let (program, args) = (
+            resolve_shell(Some("sh"), None).program,
+            Vec::<String>::new(),
+        );
+
+        let info = mgr
+            .spawn_session(SpawnSessionConfig {
+                id: None,
+                worktree_id: "wt-paste".into(),
+                title: Some("Unicode Paste Test".into()),
+                cwd,
+                program,
+                args,
+                env: vec![],
+                cols: 120,
+                rows: 30,
+                scrollback_cap_bytes: 64 * 1024,
+                agent_preset: None,
+                launch_mode: Some(LaunchMode::Direct),
+                output_tap: None,
+            })
+            .expect("spawn unicode reader");
+
+        // Answer initial ConPTY queries headlessly first, just like initial background spawn.
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let mut stream = mgr.attach(&info.id, 64 * 1024).expect("attach");
+        let mut collected = stream.replay;
+
+        #[cfg(windows)]
+        let payload = "[Console]::OutputEncoding=[Text.Encoding]::UTF8\rWrite-Output 'LINE1:café 🚀'\rWrite-Output 'LINE2:日本語 ✓'\rexit\r";
+        #[cfg(not(windows))]
+        let payload = "printf 'LINE1:café 🚀\\n'\nprintf 'LINE2:日本語 ✓\\n'\nexit\n";
+        mgr.write(&info.id, payload.as_bytes())
+            .expect("write multiline unicode");
+
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while !(String::from_utf8_lossy(&collected).contains("LINE1:café 🚀")
+            && String::from_utf8_lossy(&collected).contains("LINE2:日本語 ✓"))
+            && Instant::now() < deadline
+        {
+            match tokio::time::timeout(Duration::from_millis(100), stream.receiver.recv()).await {
+                Ok(Some(chunk)) => {
+                    if chunk.windows(4).any(|w| w == b"\x1b[6n") {
+                        let _ = mgr.write(&info.id, b"\x1b[1;1R");
+                    }
+                    collected.extend_from_slice(&chunk);
+                }
+                Ok(None) => break,
+                Err(_) => continue,
+            }
+        }
+        let text = String::from_utf8_lossy(&collected);
+        assert!(
+            text.contains("LINE1:café 🚀") && text.contains("LINE2:日本語 ✓"),
+            "missing multiline unicode roundtrip in: {text}"
+        );
+        let _ = mgr.close_session(&info.id);
     }
 }

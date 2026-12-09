@@ -14,7 +14,7 @@ pub use catalog::{
     supported_permission_choices, AgentCatalogStatus, AgentInstallSpec, AgentPermissionChoice,
     ComputerAwakeMode,
 };
-pub use engine_protocol::{AgentPreset, AgentStatus, PromptMode};
+pub use engine_protocol::{AgentPreset, AgentStatus, LaunchMode, PromptMode};
 pub use orchestration::{
     check_worker_dispatch_depth, migrate_nested_worker_max_depth_default,
     nested_worker_depth_exceeded_message, nested_worker_depth_next_steps,
@@ -51,8 +51,18 @@ struct PresetsDocument {
 pub struct LaunchInvocation {
     pub program: String,
     pub args: Vec<String>,
+    pub launch_mode: LaunchMode,
     pub env: Vec<(String, String)>,
     pub stdin_prompt: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct LaunchOptions<'a> {
+    pub prompt: Option<&'a str>,
+    pub resume: bool,
+    pub yolo: bool,
+    pub launch_mode_override: Option<LaunchMode>,
+    pub extra_args: &'a [String],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,10 +129,31 @@ pub fn merge_presets(
 /// Builds the concrete process invocation for launching an agent preset, routing optional prompts
 /// according to the preset's `prompt_mode`.
 pub fn build_launch_invocation(preset: &AgentPreset, prompt: Option<&str>) -> LaunchInvocation {
+    build_launch_invocation_with_options(
+        preset,
+        &LaunchOptions {
+            prompt,
+            ..LaunchOptions::default()
+        },
+    )
+}
+
+/// Builds a launch invocation honoring `resume`, `yolo`, extra args, and launch mode override.
+pub fn build_launch_invocation_with_options(
+    preset: &AgentPreset,
+    options: &LaunchOptions<'_>,
+) -> LaunchInvocation {
     let mut args = preset.args.clone();
+    if options.resume {
+        args.extend(preset.resume_args.iter().cloned());
+    }
+    if options.yolo {
+        args.extend(preset.yolo_args.iter().cloned());
+    }
+    args.extend(options.extra_args.iter().cloned());
     let mut stdin_prompt = None;
 
-    if let Some(clean_prompt) = prompt.map(str::trim).filter(|p| !p.is_empty()) {
+    if let Some(clean_prompt) = options.prompt.map(str::trim).filter(|p| !p.is_empty()) {
         match preset.prompt_mode {
             PromptMode::Positional => {
                 args.push(clean_prompt.to_string());
@@ -144,9 +175,20 @@ pub fn build_launch_invocation(preset: &AgentPreset, prompt: Option<&str>) -> La
         }
     }
 
+    let launch_mode = options.launch_mode_override.unwrap_or_else(|| {
+        preset
+            .launch_mode
+            .unwrap_or(if cfg!(windows) && preset.id != "shell" {
+                LaunchMode::ViaShell
+            } else {
+                LaunchMode::Direct
+            })
+    });
+
     LaunchInvocation {
         program: preset.command.clone(),
         args,
+        launch_mode,
         env: preset
             .env
             .iter()
@@ -281,6 +323,25 @@ mod tests {
             args = ["agent.mjs"]
             prompt_mode = "positional"
         "#;
+        let base_gemini = base
+            .iter()
+            .find(|p| p.id == "gemini")
+            .cloned()
+            .expect("builtin gemini");
+        let resume_yolo = build_launch_invocation_with_options(
+            &base_gemini,
+            &LaunchOptions {
+                prompt: Some("continue task"),
+                resume: true,
+                yolo: true,
+                ..LaunchOptions::default()
+            },
+        );
+        assert_eq!(
+            resume_yolo.args,
+            vec!["--resume", "latest", "--yolo", "-i", "continue task"]
+        );
+
         let custom = load_presets_from_toml(custom_toml).expect("parse custom TOML");
         let merged = merge_presets(base, &custom).expect("merge presets");
         assert_eq!(merged.len(), 8);

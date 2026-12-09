@@ -197,7 +197,7 @@ export function AccountsSettingsPane({
         {filtered.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border p-3 text-center text-[11.5px] text-muted-foreground">
             {accounts.length === 0
-              ? `No managed ${title} slots yet. Click Add account to snapshot an isolated credential lane.`
+              ? `No managed ${title} slots yet. Add a profile and sign in from the official CLI.`
               : `No accounts match "${query}".`}
           </div>
         ) : (
@@ -415,7 +415,7 @@ export function AccountsSettingsPane({
       <section className="space-y-3 rounded-[10px] border border-border bg-card p-5 text-xs">
         <div className="flex items-center justify-between">
           <h3 className="text-[14px] font-semibold text-foreground">
-            Detected CLI logins &amp; status
+            Official CLI authentication
           </h3>
           <button
             type="button"
@@ -448,7 +448,7 @@ export function AccountsSettingsPane({
                     : 'bg-muted text-muted-foreground'
                 )}
               >
-                {p.signed_in ? 'Signed in' : 'Not detected'}
+                {p.signed_in ? 'Signed in' : 'Managed by CLI'}
               </span>
             </div>
           ))}

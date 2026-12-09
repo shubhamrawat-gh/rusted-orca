@@ -41,3 +41,7 @@ SOFTWARE.
 
 - **Geist Font (`ui/src/assets/fonts/Geist-Variable.woff2`)** — Licensed under the SIL Open Font License 1.1 (`Copyright (c) Vercel, Inc.`).
 
+## Models.dev provider metadata
+
+- **Models.dev catalog** — Copyright (c) 2025 models.dev. Distributed under the [MIT license](LICENSE-MODELS-DEV-MIT). Keel distributes a compressed snapshot derived from the [Models.dev API](https://models.dev/api.json).
+
