@@ -1,0 +1,17 @@
+{
+  "name": "Keel — Parallel agent workspace in pure Rust",
+  "short_name": "Keel",
+  "description": "A Rust-native workspace for orchestrating parallel CLI coding agents across isolated git worktrees.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#090807",
+  "theme_color": "#090807",
+  "icons": [
+    {
+      "src": "keel-logo.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
