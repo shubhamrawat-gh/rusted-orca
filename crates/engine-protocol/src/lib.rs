@@ -371,10 +371,6 @@ pub fn is_real_executable(candidate: &std::path::Path) -> bool {
     let Ok(meta) = std::fs::metadata(candidate) else {
         return false;
     };
-    if !meta.is_file() || meta.len() == 0 {
-        return false;
-    }
-
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -383,7 +379,7 @@ pub fn is_real_executable(candidate: &std::path::Path) -> bool {
         }
     }
 
-    true
+    meta.is_file() && meta.len() > 0
 }
 
 #[cfg(windows)]

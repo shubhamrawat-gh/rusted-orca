@@ -989,9 +989,9 @@ fn build_spawn_command_spec(
             return SpawnCommandSpec {
                 spawn_program: login_shell.program,
                 spawn_args: sh_args,
+                wrapper_env: vec![("KEEL_BIN".into(), resolved_display.clone())],
                 resolved_display,
                 env_pairs,
-                wrapper_env: vec![("KEEL_BIN".into(), resolved_display.clone())],
                 final_env_keys,
             };
         }
