@@ -72,11 +72,12 @@ export function AgentToolbar(): React.JSX.Element | null {
   return (
     <div
       data-keel-agent-toolbar=""
+      style={{ containerType: 'inline-size' }}
       role="toolbar"
       aria-label="Quick launch agents and shell"
       className="flex h-8 min-h-[32px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border bg-card/70 px-2 select-none scrollbar-sleek"
     >
-      <span className="mr-1 hidden shrink-0 text-[10px] font-semibold tracking-wider text-muted-foreground/80 uppercase sm:inline">
+      <span className="launch-caption mr-1 shrink-0 text-[11px] font-medium text-muted-foreground">
         Launch
       </span>
       {visiblePresets.map((preset, index) => {
@@ -100,6 +101,7 @@ export function AgentToolbar(): React.JSX.Element | null {
           >
             <button
               type="button"
+              aria-label={missing ? (entry?.install_available ? 'Install ' : 'Configure ') + preset.name : 'Launch ' + preset.name}
               onClick={(ev) => {
                 if (missing) {
                   if (entry?.install_available) {
@@ -149,11 +151,11 @@ export function AgentToolbar(): React.JSX.Element | null {
                   />
                 ) : null}
               </span>
-              <span className={cn('truncate max-w-[120px]', missing && 'opacity-70')}>
+              <span className={cn('launcher-name truncate max-w-[120px]', missing && 'opacity-70')}>
                 {preset.name}
               </span>
-              {missing ? (
-                <span className="rounded bg-amber-500/15 px-1 py-px text-[9.5px] font-medium text-amber-400">
+              {missing && entry?.install_available ? (
+                <span className="launcher-install rounded bg-keel-accent/10 px-1 py-px text-[9.5px] font-medium text-agent-question-text">
                   Install
                 </span>
               ) : null}

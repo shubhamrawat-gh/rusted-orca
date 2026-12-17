@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Ensure the reference brand name never appears outside reference/, THIRD_PARTY_NOTICES.md, and the root MIT notice file.
+# Check shipped app branding. The comparison website credits upstream, and README links use the public repository slug.
 # Using split variables so this script never matches itself when scanned.
 TERM_PART_A="or"
 TERM_PART_B="ca"
@@ -14,8 +14,9 @@ if ! command -v rg >/dev/null 2>&1; then
   exit 2
 fi
 
-if rg -i "$PATTERN" --glob '!reference/**' --glob '!THIRD_PARTY_NOTICES.md' --glob "!${LICENSE_FILE}" --glob '!target/**' --glob '!node_modules/**' --glob '!ui/node_modules/**' .; then
-  echo "FAIL: found forbidden brand reference outside reference/, ${LICENSE_FILE}, and THIRD_PARTY_NOTICES.md" >&2
+if rg -i "$PATTERN" --glob '!reference/**' --glob '!website/**' --glob '!README.md' --glob '!THIRD_PARTY_NOTICES.md' --glob "!${LICENSE_FILE}" --glob '!target/**' --glob '!node_modules/**' --glob '!ui/node_modules/**' . ||
+   sed "s|/rusted-$PATTERN/|/repository/|g" README.md | rg -i "$PATTERN"; then
+  echo "FAIL: found upstream branding in the application or its documentation" >&2
   exit 1
 fi
 

@@ -85,8 +85,10 @@ fn skill_markdown_body(skill_id: &str) -> &'static str {
             "# Keel Agent Orchestration\n\n",
             "Use the `keel` CLI from your terminal to inspect worktrees, fan out worker agents, read terminal output, and hand off tasks:\n\n",
             "- List active worktrees: `keel worktree list`\n",
-            "- Create isolated worker worktree: `keel worktree create <project_id> <branch>`\n",
-            "- Launch child agent terminal: `keel agent launch --preset <id> --worktree <id> --prompt \"...\"`\n",
+            "- Create isolated worker worktree: `keel worktree create <branch> --project <project_id>`\n",
+            "- Launch child agent terminal: `keel agent launch <worktree_id> <preset_id> --prompt \"...\"`\n",
+            "- In each Keel terminal, run `keel lock list --json` and `keel lock acquire <relative-path>` before editing a file. Paths start at the project root, including new files. Locks span all worktrees in this project.\n",
+            "- If acquisition fails, leave that file untouched and coordinate with its owner. Release with `keel lock release <relative-path>` as soon as edits finish, including on failure. Direct filesystem tools must follow this protocol.\n",
             "- Read worker terminal output: `keel term read <session_id>`\n",
             "- Respect `nested_worker_max_depth` configured in Settings -> Orchestration.\n"
         ),

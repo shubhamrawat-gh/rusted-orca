@@ -26,6 +26,7 @@ import type {
   AppConfig,
   FileDiff,
   FileDocument,
+  FileLock,
   GitFileChange,
   GitWorktreeDetails,
   HudSnapshot,
@@ -407,12 +408,15 @@ export interface AppState {
   commitStaged: (message: string) => Promise<void>;
 
   openWorktreeFile: (relPath: string, line?: number | null) => Promise<void>;
-  saveWorktreeFile: (relPath: string, content: string) => Promise<void>;
+  fileLocks: FileLock[];
+  refreshFileLocks: () => Promise<void>;
+  saveWorktreeFile: (relPath: string, content: string) => Promise<boolean>;
 }
 
 const initialPrefs = loadUiPrefs();
 
 export const useAppStore = create<AppState>((set, get) => {
+  let lockRequest = 0;
   const persistPrefs = (patch: Partial<PersistedUiPrefs>) => {
     const s = get();
     saveUiPrefs({
@@ -1769,6 +1773,11 @@ export const useAppStore = create<AppState>((set, get) => {
       if (!wtId) return;
       try {
         const doc = await engineClient.readWorktreeFile(wtId, relPath);
+        if (get().activeWorktreeId !== wtId) return;
+        if (get().centerMode === 'editor' && get().activeFileDoc?.abs_path === doc.abs_path) {
+          set({ activeEditorTargetLine: line, activeModal: 'none' });
+          return;
+        }
         set({
           activeFileDoc: doc,
           activeEditorTargetLine: line ?? null,
@@ -1783,17 +1792,35 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     },
 
+    fileLocks: [],
+    refreshFileLocks: async () => {
+      const wtId = get().activeWorktreeId;
+      const request = ++lockRequest;
+      if (!wtId) return;
+      try {
+        const locks = await engineClient.listFileLocks(wtId);
+        if (request === lockRequest && wtId === get().activeWorktreeId) set({ fileLocks: locks });
+      } catch (err) {
+        if (request === lockRequest && wtId === get().activeWorktreeId) set({ lastError: String(err) });
+      }
+    },
+
     saveWorktreeFile: async (relPath, content) => {
       const wtId = get().activeWorktreeId;
-      if (!wtId) return;
+      const original = get().activeFileDoc;
+      if (!wtId || get().fileSaving || original?.path !== relPath) return false;
       set({ fileSaving: true });
       try {
-        const saved = await engineClient.writeWorktreeFile(wtId, relPath, content);
+        const saved = await engineClient.writeWorktreeFile(wtId, relPath, content, original.content);
+        if (get().activeWorktreeId !== wtId || get().activeFileDoc?.path !== relPath) return false;
         set({ activeFileDoc: saved, lastError: null });
         toast.success(`Saved ${relPath}`);
         void get().refreshGitDetails(wtId);
+        return true;
       } catch (err) {
         set({ lastError: err instanceof Error ? err.message : String(err) });
+        void get().refreshFileLocks();
+        return false;
       } finally {
         set({ fileSaving: false });
       }
@@ -1810,7 +1837,11 @@ export function subscribeEngineEvents(): () => void {
       if (cancelled) return;
       const state = useAppStore.getState();
 
-      if (ev.kind === 'session_created') {
+      if (ev.kind === 'file_locks_changed') {
+        if (state.worktrees.some(w => w.id === state.activeWorktreeId && w.project_id === ev.project_id)) {
+          void state.refreshFileLocks();
+        }
+      } else if (ev.kind === 'session_created') {
         const exists = state.sessions.some((s) => s.id === ev.session.id);
         if (!exists) {
           const nextSessions = [...state.sessions, ev.session];

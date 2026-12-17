@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Bell, BellOff, Cpu, MemoryStick, Moon, MousePointerClick, Search, Settings, Sun, Terminal } from 'lucide-react';
+import { Bell, BellOff, Cpu, LockKeyhole, MemoryStick, Moon, MousePointerClick, Search, Settings, Sun, Terminal } from 'lucide-react';
 import { Popover } from 'radix-ui';
 import { cn } from '../../lib/cn';
 import { collectPaneRects } from '../../lib/layout';
@@ -29,6 +29,8 @@ export function StatusBar(): React.JSX.Element {
   const openModal = useAppStore((s) => s.openModal);
   const openSettings = useAppStore((s) => s.openSettings);
   const openTerminalDiagnostics = useAppStore((s) => s.openTerminalDiagnostics);
+  const lockCount = useAppStore(s => s.fileLocks.length);
+  const showInspector = useAppStore(s => s.setInspectorTab);
   const [hudOpen, setHudOpen] = useState(false);
 
   const focusedSessionId = useMemo(() => {
@@ -63,6 +65,14 @@ export function StatusBar(): React.JSX.Element {
             {activeWorktree.status.behind > 0 ? ` ↓${activeWorktree.status.behind}` : ''}
           </span>
         ) : null}
+        {activeWorktree && (
+          <button title="Open Files to manage project locks" onClick={() => showInspector('files')}
+            className={cn('inline-flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px] tabular-nums transition-colors hover:bg-accent hover:text-foreground',
+              lockCount > 0 && 'text-agent-question-text')}>
+            <LockKeyhole size={12} />
+            {lockCount ? lockCount + (lockCount === 1 ? ' lock' : ' locks') : 'File locks'}
+          </button>
+        )}
         {mouseReportingActive ? (
           <span
             data-keel-mouse-hint=""

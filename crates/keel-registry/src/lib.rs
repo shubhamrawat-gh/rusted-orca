@@ -155,12 +155,17 @@ impl<'a> Registry<'a> {
     }
 }
 
+#[cfg(feature = "embedded")]
+pub fn embedded_snapshot() -> &'static [u8] {
+    include_bytes!("../snapshot/models-dev.kreg")
+}
+
 /// The embedded index is opened only when a caller requests the catalog.
 #[cfg(feature = "embedded")]
 pub fn builtin() -> Result<&'static Registry<'static>, &'static RegistryError> {
     static REGISTRY: OnceLock<Result<Registry<'static>, RegistryError>> = OnceLock::new();
     REGISTRY
-        .get_or_init(|| Registry::from_packed(include_bytes!("../snapshot/models-dev.kreg")))
+        .get_or_init(|| Registry::from_packed(embedded_snapshot()))
         .as_ref()
 }
 

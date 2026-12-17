@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Columns2, Minus, Plus, Rows2, Undo2, X } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import { blocksEditor, FileLockButton, useFileLock } from '../inspector/FileLocks';
+import { useAppStore } from '../../store/useAppStore';
 import type { DiffLine, FileDiff } from '../../lib/types';
 
 interface SplitRow {
@@ -63,6 +65,8 @@ export function DiffViewer({
   onClose: () => void;
 }): React.JSX.Element {
   const [viewMode, setViewMode] = useState<'unified' | 'split'>('unified');
+  const lock = useFileLock(diff.path);
+  const blocked = blocksEditor(lock, useAppStore(s => s.activeWorktreeId));
   const [confirmDiscardPatch, setConfirmDiscardPatch] = useState<string | null>(null);
 
   return (
@@ -80,6 +84,7 @@ export function DiffViewer({
             {diff.staged ? 'Staged' : isUntracked ? 'Untracked' : 'Unstaged'}
           </span>
           <span className="truncate font-mono text-xs text-foreground">{diff.path}</span>
+          {lock && <FileLockButton path={diff.path} mode="summary" />}
           {diff.old_path ? (
             <span className="truncate font-mono text-[11px] text-muted-foreground">
               from {diff.old_path}
@@ -191,7 +196,9 @@ export function DiffViewer({
                           >
                             Stage Hunk
                           </button>
-                          {confirmDiscardPatch === hunk.patch ? (
+                          {blocked ? (
+                            <span className="text-[11px] text-agent-question-text">Locked by {lock?.owner}</span>
+                          ) : confirmDiscardPatch === hunk.patch ? (
                             <button
                               type="button"
                               disabled={busy}

@@ -521,11 +521,15 @@ pub fn unstage_file(worktree_path: &Path, rel_path: &str) -> Result<(), GitError
 pub fn discard_file(worktree_path: &Path, rel_path: &str, untracked: bool) -> Result<(), GitError> {
     let clean = validate_repo_relative_path(rel_path)?;
     if untracked {
-        run_git_bytes(worktree_path, &["clean", "-f", "--", &clean], false)?;
+        run_git_bytes(
+            worktree_path,
+            &["--literal-pathspecs", "clean", "-f", "--", &clean],
+            false,
+        )?;
     } else {
         run_git_bytes(
             worktree_path,
-            &["restore", "--worktree", "--", &clean],
+            &["--literal-pathspecs", "restore", "--worktree", "--", &clean],
             false,
         )?;
     }
@@ -540,6 +544,31 @@ pub fn stage_hunk(worktree_path: &Path, patch: &str) -> Result<(), GitError> {
 pub fn unstage_hunk(worktree_path: &Path, patch: &str) -> Result<(), GitError> {
     run_git_with_stdin(worktree_path, &["apply", "--cached", "-R", "-"], patch)?;
     Ok(())
+}
+
+/// Ask Git to decode quoted paths and every file in a patch before applying it.
+pub fn discard_paths(worktree_path: &Path, patch: &str) -> Result<Vec<String>, GitError> {
+    let mut paths = Vec::new();
+    for reverse in [false, true] {
+        let mut args = vec!["apply", "--numstat", "-z"];
+        if reverse {
+            args.push("-R");
+        }
+        args.push("-");
+        let output = run_git_with_stdin(worktree_path, &args, patch)?;
+        for record in output.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+            let name = record
+                .splitn(3, |b| *b == b'\t')
+                .nth(2)
+                .and_then(|s| std::str::from_utf8(s).ok())
+                .ok_or_else(|| GitError::Parse("Invalid patch path".into()))?;
+            paths.push(name.to_owned());
+        }
+    }
+    if paths.is_empty() {
+        return Err(GitError::Parse("Missing patch paths".into()));
+    }
+    Ok(paths)
 }
 
 pub fn discard_hunk(worktree_path: &Path, patch: &str) -> Result<(), GitError> {

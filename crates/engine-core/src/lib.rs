@@ -2,6 +2,7 @@
 
 pub mod accounts;
 pub mod computer_use;
+mod file_locks;
 pub mod files;
 pub mod onboarding;
 pub mod quick_open;
@@ -67,6 +68,8 @@ pub enum EngineError {
     NotFound(String),
     #[error("invalid path: {0}")]
     InvalidPath(String),
+    #[error("{0}")]
+    FileLock(String),
     #[error("not implemented yet: {0}")]
     UnsupportedInMilestone(String),
 }
@@ -102,6 +105,7 @@ struct EngineInner {
     trackers: TrackerMap,
     watcher: watcher::ActiveWorktreeWatcher,
     _config_watcher: Option<Debouncer<RecommendedWatcher>>,
+    file_locks: Arc<file_locks::FileLocks>,
     file_index_cache: Mutex<HashMap<String, Vec<FileTreeEntry>>>,
     events_tx: broadcast::Sender<EngineEvent>,
     sys: Mutex<System>,
@@ -198,6 +202,8 @@ impl Engine {
         let sleep_inhibitor = Arc::new(Mutex::new(SleepInhibitor::new(false)));
         let trackers: TrackerMap = Arc::new(Mutex::new(HashMap::new()));
         let mut pty_rx = pty.subscribe_events();
+        let file_locks = Arc::new(file_locks::FileLocks::new(events_tx.clone()));
+        let bridge_locks = Arc::clone(&file_locks);
         let bridge_events = events_tx.clone();
         let bridge_trackers = Arc::clone(&trackers);
         let bridge_pty = Arc::clone(&pty);
@@ -212,6 +218,7 @@ impl Engine {
                         exit_code,
                         diagnostics,
                     }) => {
+                        bridge_locks.release_session(&session_id);
                         let worktree_id = bridge_pty
                             .get_info(&session_id)
                             .map(|info| info.worktree_id)
@@ -238,6 +245,13 @@ impl Engine {
                     }
                     Err(broadcast::error::RecvError::Lagged(skipped)) => {
                         warn!(skipped, "pty event bridge lagged");
+                        bridge_locks.remove_where(|lock| {
+                            lock.session_id.as_deref().is_some_and(|id| {
+                                !bridge_pty.get_info(id).is_ok_and(|s| {
+                                    s.agent_status != AgentStatus::Exited && s.exit_code.is_none()
+                                })
+                            })
+                        });
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 }
@@ -278,6 +292,7 @@ impl Engine {
                 trackers,
                 watcher: watcher::ActiveWorktreeWatcher::new(watch_tx),
                 _config_watcher: config_watcher,
+                file_locks,
                 file_index_cache: Mutex::new(HashMap::new()),
                 events_tx,
                 sys: Mutex::new(sys),
@@ -438,6 +453,7 @@ impl Engine {
         for wt in worktrees {
             let closed = self.inner.pty.close_sessions_for_worktree(&wt.id);
             for sid in closed {
+                self.inner.file_locks.release_session(&sid);
                 self.inner.trackers.lock().remove(&sid);
                 let _ = self.inner.events_tx.send(EngineEvent::SessionClosed {
                     session_id: sid,
@@ -449,6 +465,9 @@ impl Engine {
         if !self.inner.store.remove_project(project_id)? {
             return Err(EngineError::NotFound(format!("project {project_id}")));
         }
+        self.inner
+            .file_locks
+            .remove_where(|l| l.project_id == project_id);
         self.sync_sleep_inhibitor();
         Ok(())
     }
@@ -690,6 +709,7 @@ impl Engine {
         // Terminate shells inside this worktree before `git worktree remove` deletes the directory.
         let closed_sessions = self.inner.pty.close_sessions_for_worktree(worktree_id);
         for sid in closed_sessions {
+            self.inner.file_locks.release_session(&sid);
             self.inner.trackers.lock().remove(&sid);
             let _ = self.inner.events_tx.send(EngineEvent::SessionClosed {
                 session_id: sid,
@@ -701,6 +721,9 @@ impl Engine {
         git_delete_worktree(repo_root, wt_path, force)?;
         self.inner.file_index_cache.lock().remove(worktree_id);
         let _ = self.inner.store.delete_worktree_meta(worktree_id)?;
+        self.inner
+            .file_locks
+            .remove_where(|l| l.worktree_id == worktree_id);
         Ok(())
     }
 
@@ -817,7 +840,12 @@ impl Engine {
         untracked: bool,
     ) -> Result<GitWorktreeDetails, EngineError> {
         let wt_path = self.worktree_path_by_id(worktree_id)?;
-        git_discard_file(&wt_path, rel_path, untracked)?;
+        self.with_editor_access(
+            worktree_id,
+            &wt_path,
+            || Ok(vec![rel_path.into()]),
+            || Ok(git_discard_file(&wt_path, rel_path, untracked)?),
+        )?;
         self.emit_git_refresh(worktree_id, &wt_path)
     }
 
@@ -847,7 +875,12 @@ impl Engine {
         patch: &str,
     ) -> Result<GitWorktreeDetails, EngineError> {
         let wt_path = self.worktree_path_by_id(worktree_id)?;
-        git_discard_hunk(&wt_path, patch)?;
+        self.with_editor_access(
+            worktree_id,
+            &wt_path,
+            || Ok(engine_git::diff::discard_paths(&wt_path, patch)?),
+            || Ok(git_discard_hunk(&wt_path, patch)?),
+        )?;
         self.emit_git_refresh(worktree_id, &wt_path)
     }
 
@@ -943,8 +976,29 @@ impl Engine {
         rel_path: &str,
         content: &str,
     ) -> Result<FileDocument, EngineError> {
+        self.write_file_checked(worktree_id, rel_path, content, None)
+    }
+
+    /// Compare the editor's original text with disk after a worker hands a file back.
+    pub fn write_file_checked(
+        &self,
+        worktree_id: &str,
+        rel_path: &str,
+        content: &str,
+        original: Option<&str>,
+    ) -> Result<FileDocument, EngineError> {
         let wt_path = self.worktree_path_by_id(worktree_id)?;
-        let doc = files::write_worktree_file(&wt_path, rel_path, content)?;
+        let doc = self.with_editor_access(worktree_id, &wt_path, || Ok(vec![rel_path.into()]), || {
+            if let Some(expected) = original {
+                let disk = files::read_worktree_file(&wt_path, rel_path)?;
+                if disk.truncated || disk.is_binary || disk.content != expected {
+                    return Err(EngineError::FileLock(format!(
+                        "{rel_path} changed on disk. Copy your draft and reopen the file before merging."
+                    )));
+                }
+            }
+            files::write_worktree_file(&wt_path, rel_path, content)
+        })?;
         self.inner.file_index_cache.lock().remove(worktree_id);
         let _ = self.emit_git_refresh(worktree_id, &wt_path);
         Ok(doc)
@@ -1388,6 +1442,9 @@ impl Engine {
             Arc::clone(&tracker),
         );
 
+        let mut env = env;
+        env.push(("KEEL_SESSION_ID".into(), session_id.clone()));
+        env.push(("KEEL_WORKTREE_ID".into(), worktree_id.clone()));
         let spawn_res = self.inner.pty.spawn_session(SpawnSessionConfig {
             id: Some(session_id.clone()),
             worktree_id,
@@ -1517,6 +1574,7 @@ impl Engine {
     pub fn close_terminal(&self, session_id: &str) -> Result<(), EngineError> {
         self.inner.trackers.lock().remove(session_id);
         self.inner.pty.close_session(session_id)?;
+        self.inner.file_locks.release_session(session_id);
         self.sync_sleep_inhibitor();
         let _ = self.inner.events_tx.send(EngineEvent::SessionClosed {
             session_id: session_id.to_string(),
@@ -1609,6 +1667,15 @@ impl Engine {
 
     pub async fn handle_rpc(&self, req: RpcRequest) -> RpcResponse {
         match req {
+            RpcRequest::FileLocks { session_id, action } => {
+                match self.session_file_locks(&session_id, action) {
+                    Ok(locks) => RpcResponse::FileLocks { locks },
+                    Err(err) => RpcResponse::Error {
+                        code: "file_lock_failed".into(),
+                        message: err.to_string(),
+                    },
+                }
+            }
             RpcRequest::Status => RpcResponse::Status {
                 protocol_version: PROTOCOL_VERSION,
                 hud: self.hud_snapshot(),
@@ -2011,6 +2078,165 @@ mod tests {
             .output()
             .expect("git commit");
         assert!(commit.status.success());
+    }
+
+    #[test]
+    fn file_locks_are_project_scoped_and_atomic_across_worktrees() {
+        let tmp = tempdir().unwrap();
+        let repo = tmp.path().join("demo");
+        init_git_repo(&repo);
+        let engine = test_engine(tmp.path());
+        let project = engine.add_project(repo.clone()).unwrap();
+        let main = engine.list_worktrees(Some(&project.id)).unwrap().remove(0);
+        let other = engine
+            .create_worktree(&project.id, "feature", None, None)
+            .unwrap();
+        let barrier = std::sync::Barrier::new(2);
+        let claim = |id: &str| {
+            barrier.wait();
+            engine.acquire_file_lock(id, "README.md", None)
+        };
+        std::thread::scope(|scope| {
+            let a = scope.spawn(|| claim(&main.id));
+            let b = claim(&other.id);
+            assert_ne!(a.join().unwrap().is_ok(), b.is_ok());
+        });
+        let locks = engine.list_file_locks(&main.id).unwrap();
+        assert_eq!(locks.len(), 1);
+        assert_eq!(locks, engine.list_file_locks(&other.id).unwrap());
+        let lock = &locks[0];
+        let loser = if lock.worktree_id == main.id {
+            &other
+        } else {
+            &main
+        };
+        let before = engine.read_file(&loser.id, "README.md").unwrap();
+        assert!(engine.write_file(&loser.id, "./README.md", "oops").is_err());
+        assert!(engine
+            .git_discard_file(&loser.id, "README.md", false)
+            .is_err());
+        let patch = "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1 +1 @@\n-previous\n+# demo\n";
+        assert!(matches!(
+            engine.git_discard_hunk(&loser.id, patch),
+            Err(EngineError::FileLock(_))
+        ));
+        assert_eq!(engine.read_file(&loser.id, "README.md").unwrap(), before);
+        engine
+            .write_file(&lock.worktree_id, "README.md", "owner")
+            .unwrap();
+        engine.release_file_lock(&main.id, &lock.id).unwrap();
+        engine
+            .acquire_file_lock(&other.id, "README.md", None)
+            .unwrap();
+        assert!(engine.release_file_lock(&main.id, &lock.id).is_err());
+        engine.delete_worktree(&other.id, true).unwrap();
+        assert!(engine.list_file_locks(&main.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn file_locks_validate_folder_paths_and_keep_projects_independent() {
+        let tmp = tempdir().unwrap();
+        let engine = test_engine(tmp.path());
+        for dir in ["one", "two"] {
+            let root = tmp.path().join(dir);
+            std::fs::create_dir_all(root.join("src")).unwrap();
+            let project = engine.add_project(root).unwrap();
+            let wt = engine.list_worktrees(Some(&project.id)).unwrap().remove(0);
+            for invalid in [
+                "",
+                ".",
+                "../escape",
+                "/etc/passwd",
+                ".git/config",
+                "src",
+                "src/../file",
+            ] {
+                assert!(engine.acquire_file_lock(&wt.id, invalid, None).is_err());
+            }
+            engine
+                .acquire_file_lock(&wt.id, "src\\new.rs", None)
+                .unwrap();
+            engine
+                .acquire_file_lock(&wt.id, "./src/new.rs", None)
+                .unwrap();
+            let locks = engine.list_file_locks(&wt.id).unwrap();
+            assert_eq!(locks.len(), 1);
+            assert_eq!(locks[0].path, "src/new.rs");
+            assert_eq!(locks[0].project_id, project.id);
+        }
+    }
+
+    #[tokio::test]
+    async fn file_locks_require_a_live_owner_and_release_on_close() {
+        use engine_protocol::FileLockAction;
+        let tmp = tempdir().unwrap();
+        let engine = test_engine(tmp.path());
+        let project = engine.add_project(tmp.path().to_path_buf()).unwrap();
+        let wt = engine.list_worktrees(Some(&project.id)).unwrap().remove(0);
+        let spawn = || {
+            engine
+                .spawn_terminal(Some(wt.id.clone()), None, None, 80, 24, None)
+                .unwrap()
+        };
+        let first = spawn();
+        let second = spawn();
+        let mut events = engine.subscribe_events();
+        let request = |s: &str| RpcRequest::FileLocks {
+            session_id: s.into(),
+            action: FileLockAction::Acquire {
+                path: "a.txt".into(),
+            },
+        };
+        assert!(matches!(
+            engine.handle_rpc(request(&first.id)).await,
+            RpcResponse::FileLocks { .. }
+        ));
+        assert!(matches!(
+            events.try_recv(),
+            Ok(EngineEvent::FileLocksChanged { .. })
+        ));
+        assert!(matches!(
+            engine.handle_rpc(request(&second.id)).await,
+            RpcResponse::Error { .. }
+        ));
+        assert!(engine
+            .session_file_locks(
+                &second.id,
+                FileLockAction::Release {
+                    path: "a.txt".into()
+                }
+            )
+            .is_err());
+        assert!(engine.write_file(&wt.id, "a.txt", "blocked").is_err());
+        assert!(!tmp.path().join("a.txt").exists());
+        engine.close_terminal(&first.id).unwrap();
+        assert!(engine.list_file_locks(&wt.id).unwrap().is_empty());
+        assert!(engine
+            .acquire_file_lock(&wt.id, "a.txt", Some(&first.id))
+            .is_err());
+        engine
+            .acquire_file_lock(&wt.id, "a.txt", Some(&second.id))
+            .unwrap();
+        engine
+            .session_file_locks(
+                &second.id,
+                FileLockAction::Release {
+                    path: "a.txt".into(),
+                },
+            )
+            .unwrap();
+        engine.close_terminal(&second.id).unwrap();
+        engine.write_file(&wt.id, "a.txt", "allowed").unwrap();
+        assert!(engine
+            .write_file_checked(&wt.id, "a.txt", "draft", Some("older"))
+            .is_err());
+        assert_eq!(
+            std::fs::read_to_string(tmp.path().join("a.txt")).unwrap(),
+            "allowed"
+        );
+        engine
+            .write_file_checked(&wt.id, "a.txt", "draft", Some("allowed"))
+            .unwrap();
     }
 
     #[tokio::test]

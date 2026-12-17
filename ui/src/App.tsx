@@ -81,6 +81,14 @@ export function App(): React.JSX.Element {
     };
   }, [bootstrap, refreshHud]);
 
+  useEffect(() => {
+    const refresh = () => void useAppStore.getState().refreshFileLocks();
+    useAppStore.setState({ fileLocks: [] });
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [activeWorktreeId]);
+
   // Clear pane focus flash after animation completes
   useEffect(() => {
     if (!focusFlashPaneId) return;

@@ -82,6 +82,46 @@ async fn run_keel(endpoint: String, args: Vec<String>) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cli_reserves_and_releases_project_files_through_ipc() {
+    let tmp = tempdir().unwrap();
+    let engine =
+        Engine::with_paths(AppConfig::default(), None, tmp.path().join("worktrees")).unwrap();
+    let project = engine.add_project(tmp.path().into()).unwrap();
+    let wt = engine.list_worktrees(Some(&project.id)).unwrap().remove(0);
+    let term = engine
+        .spawn_terminal(Some(wt.id.clone()), None, None, 80, 24, None)
+        .unwrap();
+    let ep = test_endpoint();
+    let _server = start_ipc_server(engine.clone(), Some(ep.clone())).unwrap();
+    for action in ["acquire", "list", "release"] {
+        let mut args = vec![
+            "lock".into(),
+            "--session".into(),
+            term.id.clone(),
+            action.into(),
+        ];
+        if action != "list" {
+            args.push("new file.txt".into());
+        }
+        let json = run_keel(ep.clone(), args).await;
+        let RpcResponse::FileLocks { locks } = serde_json::from_str(&json).unwrap() else {
+            panic!("unexpected lock response {json}");
+        };
+        if action == "release" {
+            assert!(locks.is_empty());
+        } else {
+            assert_eq!(locks.len(), 1);
+            assert_eq!(locks[0].path, "new file.txt");
+            assert_eq!(locks[0].session_id.as_ref(), Some(&term.id));
+            assert!(engine
+                .write_file(&wt.id, "new file.txt", "collision")
+                .is_err());
+        }
+    }
+    engine.close_terminal(&term.id).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cli_creates_worktree_launches_agent_and_reads_output_from_live_engine() {
     let tmp = tempdir().expect("tempdir");
     let repo = tmp.path().join("cli-repo");

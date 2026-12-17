@@ -14,6 +14,7 @@ import type {
   FanOutResult,
   FileDiff,
   FileDocument,
+  FileLock,
   FileTreeEntry,
   GitFileChange,
   GitWorktreeDetails,
@@ -511,6 +512,7 @@ function defaultPreviewPresets(): AgentPreset[] {
 }
 
 let previewState: PreviewFixtureState | null = null;
+const previewLocks = new Map<string, FileLock>();
 const previewListeners = new Set<(ev: EngineEvent) => void>();
 const previewSubscribers = new Map<string, { id: number; onData: (bytes: Uint8Array) => void }[]>();
 let nextSubId = 1;
@@ -793,6 +795,9 @@ export const engineClient = {
     }
     const st = getPreviewState();
     st.sessions = st.sessions.filter((s) => s.id !== sessionId);
+    for (const lock of previewLocks.values()) {
+      if (lock.session_id === sessionId) await this.releaseFileLock(lock.worktree_id, lock.id);
+    }
     emitPreviewEvent({ kind: 'session_closed', session_id: sessionId, exit_code: 0 });
   },
 
@@ -1029,6 +1034,37 @@ export const engineClient = {
     return { summary: `Committed: ${message}`, details: { ...details } };
   },
 
+  async listFileLocks(worktreeId: string): Promise<FileLock[]> {
+    if (isTauriRuntime()) return invoke('list_file_locks', { worktreeId });
+    const project = getPreviewState().worktrees.find(w => w.id === worktreeId)?.project_id;
+    return [...previewLocks.values()].filter(l => l.project_id === project);
+  },
+
+  async acquireFileLock(worktreeId: string, path: string, sessionId: string | null): Promise<void> {
+    if (isTauriRuntime()) return invoke('acquire_file_lock', { worktreeId, path, sessionId });
+    const st = getPreviewState();
+    const project_id = st.worktrees.find(w => w.id === worktreeId)?.project_id;
+    if (!project_id || [...previewLocks.values()].some(l => l.project_id === project_id && l.path === path)) {
+      throw new Error('File unavailable');
+    }
+    const session = st.sessions.find(s => s.id === sessionId);
+    const id = crypto.randomUUID();
+    previewLocks.set(id, {
+      id, project_id, path, worktree_id: worktreeId, session_id: sessionId,
+      owner: session ? (session.agent_preset ?? session.title) + ' · ' + session.id.slice(0, 8) : 'Keel editor',
+      acquired_ms: Date.now()
+    });
+    emitPreviewEvent({ kind: 'file_locks_changed', project_id });
+  },
+
+  async releaseFileLock(worktreeId: string, id: string): Promise<void> {
+    if (isTauriRuntime()) return invoke('release_file_lock', { worktreeId, id });
+    const lock = previewLocks.get(id);
+    if (lock && previewLocks.delete(id)) {
+      emitPreviewEvent({ kind: 'file_locks_changed', project_id: lock.project_id });
+    }
+  },
+
   async listWorktreeDir(worktreeId: string, relDir: string): Promise<FileTreeEntry[]> {
     if (isTauriRuntime()) return invoke<FileTreeEntry[]>('list_worktree_dir', { worktreeId, relDir });
     const all = getPreviewState().filesByWorktree[worktreeId] ?? getPreviewState().filesByWorktree['wt-main'] ?? [];
@@ -1072,8 +1108,13 @@ export const engineClient = {
     };
   },
 
-  async writeWorktreeFile(worktreeId: string, relPath: string, content: string): Promise<FileDocument> {
-    if (isTauriRuntime()) return invoke<FileDocument>('write_worktree_file', { worktreeId, relPath, content });
+  async writeWorktreeFile(worktreeId: string, relPath: string, content: string, original: string): Promise<FileDocument> {
+    if (isTauriRuntime()) return invoke<FileDocument>('write_worktree_file', { worktreeId, relPath, content, original });
+    if ((await this.readWorktreeFile(worktreeId, relPath)).content !== original) {
+      throw new Error('File changed on disk. Copy your draft and reopen the file before merging.');
+    }
+    const lock = (await this.listFileLocks(worktreeId)).find(l => l.path === relPath);
+    if (lock && (lock.session_id || lock.worktree_id !== worktreeId)) throw new Error('Locked by ' + lock.owner);
     getPreviewState().fileContents[relPath] = content;
     return this.readWorktreeFile(worktreeId, relPath);
   },

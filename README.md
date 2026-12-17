@@ -7,6 +7,12 @@
 <h1>Keel</h1>
 
 <p>
+  <a href="https://github.com/shubhamrawat-gh/rusted-orca/releases/download/v0.1.1/Keel_0.1.1_x64-setup.exe"><strong>Download Keel 0.1.1 for Windows x64</strong></a>
+  &nbsp;·&nbsp; <a href="https://shubhamrawat-gh.github.io/rusted-orca/download/">Download page</a>
+  &nbsp;·&nbsp; <a href="https://github.com/shubhamrawat-gh/rusted-orca/releases/tag/v0.1.1">Release notes and SHA-256</a>
+</p>
+
+<p>
   <strong>A Rust-native workspace for orchestrating parallel CLI coding agents across isolated git worktrees.</strong>
 </p>
 
@@ -110,6 +116,10 @@ bash scripts/bench.sh --soak-secs 10
 
 ## Quick Start
 
+The Windows x64 installer includes the desktop app and CLI. New Keel terminals automatically use the bundled CLI. The installer is unsigned. Verify its SHA-256 against the release before running it.
+
+To package both binaries on Windows with Tauri CLI 2 and the UI dependencies installed, run `pwsh -File scripts/package-windows.ps1`. The installer and its checksum appear under `release/bundle/nsis` in the Cargo target directory.
+
 **Prerequisites:** Rust (`stable`, `rustfmt`, `clippy`), Node.js `24+`, `pnpm` `11+`, Git `2.25+`, and `ripgrep` (`rg`).
 
 <details>
@@ -161,6 +171,25 @@ keel term read <SESSION_ID> [--max-bytes 65536]
 ```
 
 ---
+
+## Project file locks
+
+Open **Files** with Ctrl+Shift+E (Cmd+Shift+E on macOS). Click the lock beside a file or in its editor header and choose the Keel editor or a running terminal. Click the status bar lock count to see owners across branches. Open a held lock to release it. **Release anyway** overrides another owner, so coordinate with them first.
+
+The same relative path is reserved across all worktrees in one project. Other projects are independent. Plain folders work too. Keel blocks conflicting editor saves and Git discards, while reads and staging remain available. Terminal reservations end on release or exit. Editor locks last until released, their workspace is removed, or Keel exits. Locks live in the running engine and leave no files in your repository.
+
+[View the Files panel with editor and agent locks](docs/assets/project-file-locks.png)
+
+From a Keel terminal with the updated CLI on PATH, use project-relative paths, including for new files.
+
+```sh
+keel lock list --json
+keel lock acquire src/main.rs
+# Edit only if acquisition succeeded.
+keel lock release src/main.rs
+```
+
+Keel supplies `KEEL_SESSION_ID` and `KEEL_WORKTREE_ID` to new terminals. From another shell, use `keel term list` and pass `--session <id>` to the lock command. A conflict returns a nonzero exit code. External tools can write directly to disk, so each worker must follow this protocol. The orchestration skill in Settings includes these instructions. Reinstall it to update a previously installed copy.
 
 ## Shortcuts
 

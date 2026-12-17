@@ -475,7 +475,18 @@ export interface BootstrapPayload {
   layouts: Record<string, string>;
 }
 
+export interface FileLock {
+  id: string;
+  project_id: string;
+  worktree_id: string;
+  path: string;
+  session_id: string | null;
+  owner: string;
+  acquired_ms: number;
+}
+
 export type EngineEvent =
+  | { kind: 'file_locks_changed'; project_id: string }
   | { kind: 'session_created'; session: TerminalSessionInfo }
   | {
       kind: 'session_closed';

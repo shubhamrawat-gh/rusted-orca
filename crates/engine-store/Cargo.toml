@@ -12,6 +12,7 @@ base64.workspace = true
 dirs.workspace = true
 engine-platform = { path = "../engine-platform" }
 engine-protocol = { path = "../engine-protocol" }
+keel-auth = { path = "../keel-auth" }
 notify.workspace = true
 notify-debouncer-mini.workspace = true
 parking_lot.workspace = true
@@ -22,15 +23,6 @@ toml.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
-keyring = { workspace = true, features = ["apple-native"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-keyring = { workspace = true, features = ["linux-native-async-persistent", "async-io", "crypto-rust"] }
-
-[target.'cfg(any(target_os = "freebsd", target_os = "openbsd"))'.dependencies]
-keyring = { workspace = true, features = ["async-secret-service", "async-io", "crypto-rust"] }
 
 [dev-dependencies]
 tempfile.workspace = true

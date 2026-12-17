@@ -16,6 +16,7 @@ import { cn } from '../../lib/cn';
 import type { FileTreeEntry, GitChangeKind, GitFileChange } from '../../lib/types';
 import { useAppStore } from '../../store/useAppStore';
 import { RightSidebarToggle } from '../chrome/WindowChrome';
+import { FileLockButton, ProjectLocks, useFileLock, blocksEditor } from './FileLocks';
 import { FileTypeIcon } from '../icons/KeelIcons';
 
 function changeBadge(kind: GitChangeKind): { letter: string; color: string } {
@@ -237,6 +238,8 @@ function ChangeRow({
 }): React.JSX.Element {
   const { dir, file } = splitName(change.path);
   const badge = changeBadge(change.kind);
+  const lock = useFileLock(change.path);
+  const blocked = blocksEditor(lock, useAppStore(s => s.activeWorktreeId));
   return (
     <div
       onClick={onOpen}
@@ -246,6 +249,7 @@ function ChangeRow({
       <span className="truncate font-medium text-foreground">{file}</span>
       {dir ? <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{dir}</span> : <span className="flex-1" />}
 
+      {lock && <span className="mr-6"><FileLockButton path={change.path} mode="summary" /></span>}
       <span className={cn('shrink-0 font-mono text-[10px] font-bold', badge.color)}>
         {badge.letter}
       </span>
@@ -254,7 +258,7 @@ function ChangeRow({
         onClick={(e) => e.stopPropagation()}
         className="absolute right-1.5 hidden items-center gap-1 rounded bg-sidebar-accent pl-1.5 group-hover:flex"
       >
-        {onDiscard ? (
+        {onDiscard && !blocked ? (
           <button
             type="button"
             disabled={busy}
@@ -292,18 +296,17 @@ function FileExplorerPanel(): React.JSX.Element {
     if (!activeWorktreeId) return;
     try {
       const entries = await engineClient.listWorktreeDir(activeWorktreeId, relDir);
-      setDirChildren((prev) => ({ ...prev, [relDir]: entries }));
+      if (useAppStore.getState().activeWorktreeId === activeWorktreeId) {
+        setDirChildren((prev) => ({ ...prev, [relDir]: entries }));
+      }
     } catch {
       // Ignore directory read failure
     }
   };
 
   useEffect(() => {
-    setDirChildren({});
-    setExpanded(new Set());
-    if (activeWorktreeId) {
-      void loadDir('');
-    }
+    void loadDir('');
+    for (const dir of expanded) void loadDir(dir);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeWorktreeId, refreshSignal]);
 
@@ -347,9 +350,9 @@ function FileExplorerPanel(): React.JSX.Element {
             }}
             style={{ paddingLeft: `${depth * 16 + 8}px` }}
             className={cn(
-              'flex cursor-pointer items-center gap-1.5 pr-2 py-1 text-xs select-none',
+              'group flex h-7 cursor-pointer items-center gap-1.5 pr-1.5 text-xs select-none transition-colors duration-100',
               isSelected
-                ? 'bg-sidebar-accent font-medium text-foreground'
+                ? 'bg-sidebar-accent font-medium text-foreground shadow-[inset_2px_0_var(--keel-accent)]'
                 : 'text-sidebar-foreground/85 hover:bg-sidebar-accent/70'
             )}
           >
@@ -363,7 +366,8 @@ function FileExplorerPanel(): React.JSX.Element {
               <span className="w-3 shrink-0" />
             )}
             <FileTypeIcon path={entry.path} isDir={entry.is_dir} isOpen={isExp} className="size-3.5 shrink-0" />
-            <span className="truncate">{entry.name}</span>
+            <span className="flex-1 truncate">{entry.name}</span>
+            {!entry.is_dir && <FileLockButton path={entry.path} />}
           </div>
           {entry.is_dir && isExp ? renderNodes(entry.path, depth + 1) : null}
         </React.Fragment>
@@ -373,10 +377,9 @@ function FileExplorerPanel(): React.JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-7 shrink-0 items-center justify-between border-b border-sidebar-border px-2.5">
-        <span className="text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
-          Files
-        </span>
+      <ProjectLocks />
+      <div className="flex h-8 shrink-0 items-center justify-between border-b border-sidebar-border px-2.5">
+        <span className="text-xs font-medium text-muted-foreground">Files</span>
         <div className="flex items-center gap-0.5">
           <button
             type="button"
@@ -388,7 +391,7 @@ function FileExplorerPanel(): React.JSX.Element {
           </button>
           <button
             type="button"
-            onClick={() => void loadDir('')}
+            onClick={() => { void loadDir(''); for (const dir of expanded) void loadDir(dir); }}
             title="Refresh explorer"
             className="inline-flex size-5 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
           >
@@ -410,6 +413,7 @@ export function RightSidebar(): React.JSX.Element | null {
   const setRightSidebarWidth = useAppStore((s) => s.setRightSidebarWidth);
   const inspectorTab = useAppStore((s) => s.inspectorTab);
   const setInspectorTab = useAppStore((s) => s.setInspectorTab);
+  const activeWorktreeId = useAppStore(s => s.activeWorktreeId);
   const changesCount = useAppStore((s) => s.gitDetails?.changes.length ?? 0);
 
   const [draftWidth, setDraftWidth] = useState<number | null>(null);
@@ -439,7 +443,7 @@ export function RightSidebar(): React.JSX.Element | null {
   return (
     <aside
       data-keel-right-sidebar=""
-      style={{ width: draftWidth ?? rightSidebarWidth }}
+      style={{ width: draftWidth ?? rightSidebarWidth, containerType: 'inline-size' }}
       className="relative flex h-full shrink-0 flex-col border-l border-sidebar-border bg-sidebar text-sidebar-foreground select-none"
     >
       {/* 6px left resize seam */}
@@ -454,9 +458,12 @@ export function RightSidebar(): React.JSX.Element | null {
         data-tauri-drag-region
         className="flex h-[var(--app-header-height)] min-h-[36px] shrink-0 items-center border-b border-border bg-sidebar pl-2"
       >
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+        <div className="inspector-tabs flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
           <button
             type="button"
+            aria-label="Changes"
+            aria-pressed={inspectorTab === 'git'}
+            title="Changes"
             onClick={() => setInspectorTab('git')}
             className={cn(
               'relative inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition-colors',
@@ -476,6 +483,9 @@ export function RightSidebar(): React.JSX.Element | null {
 
           <button
             type="button"
+            aria-label="Files"
+            aria-pressed={inspectorTab === 'files'}
+            title="Files"
             onClick={() => setInspectorTab('files')}
             className={cn(
               'inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition-colors',
@@ -493,7 +503,7 @@ export function RightSidebar(): React.JSX.Element | null {
         <div className="window-controls-titlebar-spacer" />
       </div>
 
-      {inspectorTab === 'git' ? <SourceControlPanel /> : <FileExplorerPanel />}
+      {inspectorTab === 'git' ? <SourceControlPanel /> : <FileExplorerPanel key={activeWorktreeId} />}
     </aside>
   );
 }

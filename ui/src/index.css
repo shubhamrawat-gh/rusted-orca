@@ -324,6 +324,39 @@ body,
   animation: tab-entry-caret 850ms step-end infinite;
 }
 
+/* Respond to the available pane width while the sidebars are being resized. */
+@container (max-width: 950px) {
+  [data-agent-launcher][data-missing="true"] :is(.launcher-name, .launcher-install) {
+    display: none;
+  }
+}
+
+@container (max-width: 630px) {
+  [data-keel-agent-toolbar] .launch-caption,
+  [data-agent-launcher] .launcher-name {
+    display: none;
+  }
+}
+
+@container (max-width: 354px) {
+  .inspector-tabs button { padding-inline: 4px; }
+}
+
+@container (max-width: 325px) {
+  .inspector-tabs button span { display: none; }
+}
+
+@container (max-width: 256px) {
+  .inspector-tabs { gap: 0; }
+  .inspector-tabs button { padding-inline: 2px; }
+  .inspector-tabs + .sidebar-toggle { padding-inline: 3px; }
+}
+
+.editor-header { container-type: inline-size; }
+@container (max-width: 460px) {
+  .editor-header button[aria-label] span { display: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

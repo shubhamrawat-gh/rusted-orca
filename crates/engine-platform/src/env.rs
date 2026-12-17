@@ -33,6 +33,17 @@ pub fn real_user_path_dirs() -> Vec<PathBuf> {
         }
     };
 
+    // Use the matching installer CLI inside Keel without editing the user's PATH.
+    #[cfg(windows)]
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            let bin = parent.join("bin");
+            if bin.join("keel.exe").is_file() {
+                push_dir(bin);
+            }
+        }
+    }
+
     if let Some(proc_path) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&proc_path) {
             push_dir(dir);

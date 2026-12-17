@@ -13,6 +13,14 @@ workspace = true
 
 [dependencies]
 clap.workspace = true
+dirs.workspace = true
+keel-auth = { path = "../keel-auth" }
+keel-chat-proto = { path = "../keel-chat-proto" }
+keel-providers = { path = "../keel-providers" }
+reqwest = { version = "0.13", default-features = false }
+rpassword = "7.5"
+serde.workspace = true
+toml.workspace = true
 crossterm = "0.29"
 engine-platform = { path = "../engine-platform" }
 engine-protocol = { path = "../engine-protocol" }
@@ -20,11 +28,11 @@ keel-registry = { path = "../keel-registry" }
 mimalloc.workspace = true
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 serde_json.workspace = true
-tokio = { version = "1", features = ["rt", "net", "io-util", "time", "macros"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt", "net", "io-util", "time", "macros", "signal"] }
+uuid.workspace = true
 
 [dev-dependencies]
 engine-core = { path = "../engine-core" }
 engine-ipc = { path = "../engine-ipc" }
 engine-store = { path = "../engine-store" }
-tempfile.workspace = true
-uuid.workspace = true

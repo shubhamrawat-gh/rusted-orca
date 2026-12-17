@@ -10,11 +10,8 @@ use std::path::{Path, PathBuf};
 use engine_protocol::{AgentPreset, ProjectInfo};
 use parking_lot::Mutex;
 pub use redacted::RedactedString;
-use rusqlite::{params, Connection, OptionalExtension};
-pub use secrets::{
-    cleanup_sealed_secret, default_protection_label, seal_secret, seal_secret_for_key,
-    unseal_secret, ProviderSecretStatus,
-};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+pub use secrets::ProviderSecretStatus;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
@@ -29,6 +26,8 @@ pub enum StoreError {
     TomlWrite(#[from] toml::ser::Error),
     #[error("sqlite error: {0}")]
     Sqlite(#[from] rusqlite::Error),
+    #[error(transparent)]
+    Credential(#[from] keel_auth::Error),
     #[error("missing config directory")]
     MissingAppDir,
 }
@@ -400,6 +399,7 @@ pub fn open_state_db(path: &Path) -> Result<Connection, StoreError> {
     }
     let conn = Connection::open(path)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
+    conn.pragma_update(None, "secure_delete", true)?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     init_schema(&conn)?;
     Ok(conn)
@@ -668,58 +668,69 @@ impl StateStore {
         plaintext: &str,
         now_ms: i64,
     ) -> Result<ProviderSecretStatus, StoreError> {
-        let sealed = seal_secret_for_key(key, plaintext);
-        let prev_stored: Option<String> = {
-            let conn = self.conn.lock();
-            let prev: Option<String> = conn
-                .query_row(
-                    "SELECT stored_value FROM provider_secrets WHERE secret_key = ?1",
-                    params![key],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            conn.execute(
-                "INSERT INTO provider_secrets (secret_key, stored_value, protection, hint, updated_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT(secret_key) DO UPDATE SET
-                   stored_value = excluded.stored_value,
-                   protection = excluded.protection,
-                   hint = excluded.hint,
-                   updated_ms = excluded.updated_ms",
-                params![
-                    key,
-                    sealed.stored_value,
-                    sealed.protection,
-                    sealed.hint,
-                    now_ms
-                ],
-            )?;
-            prev
-        };
-        if let Some(prev) = prev_stored {
-            if prev.starts_with("keyring:") && prev != sealed.stored_value {
-                cleanup_sealed_secret(&prev);
-            }
+        let secret = keel_auth::validate(keel_auth::Secret::new(plaintext.to_owned()))?;
+        let hint = secrets::hint(&secret);
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let previous = provider_secret_record(&tx, key)?;
+        let stored = secrets::save(&secret)?;
+        let result = tx.execute(
+            "INSERT INTO provider_secrets (secret_key, stored_value, protection, hint, updated_ms)
+             VALUES (?1, ?2, 'keyring', ?3, ?4)
+             ON CONFLICT(secret_key) DO UPDATE SET
+               stored_value = excluded.stored_value,
+               protection = excluded.protection,
+               hint = excluded.hint,
+               updated_ms = excluded.updated_ms",
+            params![key, stored, hint, now_ms],
+        ).and_then(|_| tx.commit());
+        if let Err(error) = result {
+            let _ = secrets::delete(&stored);
+            return Err(error.into());
+        }
+        if let Some(previous) = previous {
+            retire_secret_record(&conn, &previous);
         }
         Ok(ProviderSecretStatus {
-            key: key.to_string(),
+            key: key.to_owned(),
             configured: true,
-            hint: Some(sealed.hint),
-            protection: sealed.protection,
+            hint: Some(hint),
+            protection: "keyring".to_owned(),
         })
     }
 
     pub fn get_provider_secret(&self, key: &str) -> Result<Option<String>, StoreError> {
-        let raw: Option<String> = {
-            let conn = self.conn.lock();
-            conn.query_row(
-                "SELECT stored_value FROM provider_secrets WHERE secret_key = ?1",
-                params![key],
-                |row| row.get(0),
-            )
-            .optional()?
+        let mut conn = self.conn.lock();
+        let Some(current) = provider_secret_record(&conn, key)? else {
+            return Ok(None);
         };
-        Ok(raw.and_then(|s| unseal_secret(&s)))
+        if secrets::is_current(&current) {
+            return Ok(secrets::load(&current)?.map(|secret| secret.to_string()));
+        }
+
+        // Re-read under a write transaction. Another Keel process may have updated the
+        // row since the initial lookup, and a migration must never overwrite a new key.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(previous) = provider_secret_record(&tx, key)? else {
+            return Ok(None);
+        };
+        let Some(secret) = secrets::load(&previous)? else {
+            return Ok(None);
+        };
+        if !secrets::is_current(&previous) {
+            let stored = secrets::save(&secret)?;
+            let result = tx.execute(
+                "UPDATE provider_secrets SET stored_value = ?1, protection = 'keyring', hint = ?2
+                 WHERE secret_key = ?3",
+                params![stored, secrets::hint(&secret), key],
+            ).and_then(|_| tx.commit());
+            if let Err(error) = result {
+                let _ = secrets::delete(&stored);
+                return Err(error.into());
+            }
+            retire_secret_record(&conn, &previous);
+        }
+        Ok(Some(secret.to_string()))
     }
 
     pub fn get_provider_secret_redacted(
@@ -730,24 +741,18 @@ impl StateStore {
     }
 
     pub fn delete_provider_secret(&self, key: &str) -> Result<bool, StoreError> {
-        let (prev_stored, deleted) = {
-            let conn = self.conn.lock();
-            let prev: Option<String> = conn
-                .query_row(
-                    "SELECT stored_value FROM provider_secrets WHERE secret_key = ?1",
-                    params![key],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            let deleted = conn.execute(
-                "DELETE FROM provider_secrets WHERE secret_key = ?1",
-                params![key],
-            )?;
-            (prev, deleted)
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(previous) = provider_secret_record(&tx, key)? else {
+            return Ok(false);
         };
-        if let Some(prev) = prev_stored {
-            cleanup_sealed_secret(&prev);
-        }
+        secrets::delete(&previous)?;
+        let deleted = tx.execute(
+            "DELETE FROM provider_secrets WHERE secret_key = ?1",
+            params![key],
+        )?;
+        tx.commit()?;
+        checkpoint_legacy_secret(&conn, &previous);
         Ok(deleted > 0)
     }
 
@@ -769,6 +774,26 @@ impl StateStore {
             out.push(item?);
         }
         Ok(out)
+    }
+}
+
+fn provider_secret_record(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT stored_value FROM provider_secrets WHERE secret_key = ?1",
+        params![key],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+fn retire_secret_record(conn: &Connection, record: &str) {
+    let _ = secrets::delete(record);
+    checkpoint_legacy_secret(conn, record);
+}
+
+fn checkpoint_legacy_secret(conn: &Connection, record: &str) {
+    if !secrets::is_current(record) {
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
     }
 }
 
@@ -846,6 +871,7 @@ mod tests {
         assert!(store.get_layout(&wt.id).expect("layout cleaned").is_none());
     }
 
+    #[cfg(windows)]
     #[test]
     fn provider_secret_store_round_trips_and_cleans_up() {
         let store = StateStore::open_in_memory().expect("in-memory store");
@@ -853,8 +879,7 @@ mod tests {
             .set_provider_secret("openai_api_key", "sk-keel-native-dpapi-9999", 100)
             .expect("set provider secret");
         assert!(status.configured);
-        #[cfg(windows)]
-        assert_eq!(status.protection, "dpapi");
+        assert_eq!(status.protection, "keyring");
         assert_eq!(
             store
                 .get_provider_secret("openai_api_key")
@@ -874,5 +899,37 @@ mod tests {
             .get_provider_secret("openai_api_key")
             .expect("gone")
             .is_none());
+    }
+    #[cfg(windows)]
+    #[test]
+    fn migrates_a_legacy_voice_key_to_credential_manager_on_first_read() {
+        let store = StateStore::open_in_memory().expect("in-memory store");
+        let key = "legacy_test";
+        store
+            .conn
+            .lock()
+            .execute(
+                "INSERT INTO provider_secrets VALUES (?1, ?2, 'unsealed', 'old hint', 0)",
+                rusqlite::params![key, "plain:fixture-migration-key"],
+            )
+            .expect("insert legacy record");
+        assert_eq!(
+            store.get_provider_secret(key).expect("migrate").as_deref(),
+            Some("fixture-migration-key")
+        );
+        let record = provider_secret_record(&store.conn.lock(), key)
+            .expect("read")
+            .expect("present");
+        assert!(secrets::is_current(&record));
+        assert!(!record.contains("fixture-migration-key"));
+        assert_eq!(
+            store.list_provider_secret_statuses().expect("list")[0]
+                .hint
+                .as_deref(),
+            Some("••••-key")
+        );
+        assert!(store
+            .delete_provider_secret(key)
+            .expect("remove temp credential"));
     }
 }

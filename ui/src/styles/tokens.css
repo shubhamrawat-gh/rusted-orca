@@ -189,20 +189,20 @@
   --unread-inverse: #3b82f6;
   --activity-bell-dot: hsl(215 40% 62%);
 
-  /* Completely black high-contrast left & right sidebars (OLED desktop surface) */
-  --worktree-sidebar: #000000;
+  /* Recessed workspace rails with a quieter contrast step into the editor. */
+  --worktree-sidebar: #101011;
   --worktree-sidebar-foreground: #f4f4f5;
-  --worktree-sidebar-accent: #161618;
+  --worktree-sidebar-accent: #212123;
   --worktree-sidebar-accent-foreground: #ffffff;
   --worktree-sidebar-border: rgb(255 255 255 / 0.08);
   --worktree-sidebar-section-divider: rgb(255 255 255 / 0.14);
   --worktree-sidebar-ring: #71717a;
 
-  --sidebar: #000000;
+  --sidebar: #121213;
   --sidebar-foreground: #f4f4f5;
   --sidebar-primary: #1447e6;
   --sidebar-primary-foreground: #f0f0f0;
-  --sidebar-accent: #161618;
+  --sidebar-accent: #232325;
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: rgb(255 255 255 / 0.08);
   --sidebar-ring: #525252;

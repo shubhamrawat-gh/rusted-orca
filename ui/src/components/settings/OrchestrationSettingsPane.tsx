@@ -112,6 +112,16 @@ export function OrchestrationSettingsPane({
           </button>
         </div>
 
+        <div className="space-y-1.5 border-t border-border pt-4">
+          <h3 className="font-medium">Project file locks</h3>
+          <p className="leading-relaxed text-muted-foreground">
+            Open Files to reserve a file for the editor or a running terminal across all worktrees.
+            In a Keel terminal, use <code>keel lock acquire &lt;path&gt;</code> before editing and{' '}
+            <code>keel lock release &lt;path&gt;</code> when done. Terminal locks expire on exit.
+            External editors and shell commands can still write directly to disk.
+          </p>
+        </div>
+
         {/* Agent Skill Coverage */}
         <div className="space-y-2 rounded-lg border border-border/80 bg-background/40 p-3.5">
           <div className="flex items-center justify-between gap-2">

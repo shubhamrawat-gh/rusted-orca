@@ -532,9 +532,32 @@ pub fn resolve_executable_path_with_search(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileLock {
+    pub id: String,
+    pub project_id: String,
+    pub worktree_id: String,
+    pub path: String,
+    pub session_id: Option<String>,
+    pub owner: String,
+    pub acquired_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FileLockAction {
+    List,
+    Acquire { path: String },
+    Release { path: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RpcRequest {
     Status,
+    FileLocks {
+        session_id: String,
+        action: FileLockAction,
+    },
     WorktreeList {
         project_id: Option<String>,
     },
@@ -574,6 +597,9 @@ pub enum RpcRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RpcResponse {
+    FileLocks {
+        locks: Vec<FileLock>,
+    },
     Status {
         protocol_version: u32,
         hud: ResourceHudSnapshot,
@@ -611,6 +637,9 @@ pub enum RpcResponse {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum EngineEvent {
+    FileLocksChanged {
+        project_id: String,
+    },
     SessionCreated {
         session: TerminalSessionInfo,
     },

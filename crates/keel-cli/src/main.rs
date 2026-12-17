@@ -1,8 +1,9 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod native_chat;
+mod provider_catalog;
 mod tui;
 
-use std::io::Write;
 use std::process::ExitCode;
 
 #[global_allocator]
@@ -39,7 +40,11 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Commands {
     /// List catalog providers or the models of one provider
-    Models { provider: Option<String> },
+    Models(native_chat::Models),
+    /// Manage provider API keys in the OS credential store
+    Auth(native_chat::Auth),
+    /// Stream a headless chat completion
+    Run(native_chat::Run),
     #[command(flatten)]
     Desktop(DesktopCommand),
 }
@@ -48,6 +53,14 @@ enum Commands {
 enum DesktopCommand {
     /// Query running Keel engine status and Resource HUD snapshot
     Status,
+    /// Coordinate project files with other Keel sessions
+    Lock {
+        /// Defaults to KEEL_SESSION_ID in a Keel terminal
+        #[arg(long, global = true)]
+        session: Option<String>,
+        #[command(subcommand)]
+        action: LockCmd,
+    },
     /// Manage git worktrees
     Worktree {
         #[command(subcommand)]
@@ -63,6 +76,16 @@ enum DesktopCommand {
         #[command(subcommand)]
         action: AgentCmd,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum LockCmd {
+    /// Show all locks in this project
+    List,
+    /// Reserve a project-relative file until release or session exit
+    Acquire { path: String },
+    /// Release a file held by this session
+    Release { path: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -133,6 +156,19 @@ enum AgentCmd {
 fn build_rpc_request(command: DesktopCommand) -> RpcRequest {
     match command {
         DesktopCommand::Status => RpcRequest::Status,
+        DesktopCommand::Lock { session, action } => {
+            use engine_protocol::FileLockAction;
+            RpcRequest::FileLocks {
+                session_id: session
+                    .or_else(|| std::env::var("KEEL_SESSION_ID").ok())
+                    .unwrap_or_default(),
+                action: match action {
+                    LockCmd::List => FileLockAction::List,
+                    LockCmd::Acquire { path } => FileLockAction::Acquire { path },
+                    LockCmd::Release { path } => FileLockAction::Release { path },
+                },
+            }
+        }
         DesktopCommand::Worktree { action } => match action {
             WorktreeCmd::List { project } => RpcRequest::WorktreeList {
                 project_id: project,
@@ -295,6 +331,21 @@ fn print_response(resp: &RpcResponse, as_json: bool) -> bool {
             println!("Deleted worktree {worktree_id}");
             true
         }
+        RpcResponse::FileLocks { locks } => {
+            if locks.is_empty() {
+                println!("No files locked.");
+            }
+            for lock in locks {
+                println!(
+                    "{}\t{}\t{}\t{}",
+                    lock.path,
+                    lock.owner,
+                    lock.worktree_id,
+                    lock.session_id.as_deref().unwrap_or("editor")
+                );
+            }
+            true
+        }
         RpcResponse::Terminals { sessions } => {
             if sessions.is_empty() {
                 println!("No active terminal sessions.");
@@ -368,42 +419,26 @@ fn main() -> ExitCode {
     match cli.command {
         None if cli.bench_startup => print_result(tui::benchmark(started)),
         None => print_result(tui::run()),
-        Some(Commands::Models { provider }) => print_result(list_models(provider, cli.json)),
-        Some(Commands::Desktop(command)) => {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build();
-            match runtime {
-                Ok(runtime) => runtime.block_on(run_desktop(command, cli.endpoint, cli.json)),
-                Err(error) => print_result(Err(error)),
-            }
+        Some(Commands::Models(command)) if command.uses_network() => {
+            run_async(async { print_result(command.network(cli.json).await) })
         }
+        Some(Commands::Models(command)) => print_result(command.list(cli.json)),
+        Some(Commands::Auth(command)) => print_result(command.execute(cli.json)),
+        Some(Commands::Run(command)) => {
+            run_async(async { print_result(command.execute(cli.json).await) })
+        }
+        Some(Commands::Desktop(command)) => run_async(run_desktop(command, cli.endpoint, cli.json)),
     }
 }
 
-fn list_models(provider: Option<String>, json: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let registry = keel_registry::builtin()?;
-    let stdout = std::io::stdout();
-    let mut out = stdout.lock();
-    if let Some(provider) = provider {
-        let models = registry.models(&provider)?;
-        if json {
-            serde_json::to_writer(&mut out, &models)?;
-            writeln!(out)?;
-        } else {
-            for model in models.values() {
-                writeln!(out, "{provider}/{}\t{}", model.id, model.name)?;
-            }
-        }
-    } else if json {
-        serde_json::to_writer(&mut out, &registry.providers().collect::<Vec<_>>())?;
-        writeln!(out)?;
-    } else {
-        for provider in registry.providers() {
-            writeln!(out, "{}\t{}", provider.id, provider.name)?;
-        }
+fn run_async(task: impl std::future::Future<Output = ExitCode>) -> ExitCode {
+    match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime.block_on(task),
+        Err(error) => print_result(Err(error)),
     }
-    Ok(())
 }
 
 fn print_result<E: std::fmt::Display>(result: Result<(), E>) -> ExitCode {
@@ -445,8 +480,32 @@ mod tests {
     fn desktop(command: Commands) -> DesktopCommand {
         match command {
             Commands::Desktop(command) => command,
-            Commands::Models { .. } => panic!("expected a desktop command"),
+            _ => panic!("expected a desktop command"),
         }
+    }
+
+    #[test]
+    fn parses_lock_session_and_relative_file() {
+        let cli = Cli::try_parse_from([
+            "keel",
+            "lock",
+            "acquire",
+            "src/a b.rs",
+            "--session",
+            "abc",
+            "--json",
+        ])
+        .expect("lock");
+        assert!(cli.json);
+        assert_eq!(
+            build_rpc_request(desktop(cli.command.expect("command"))),
+            RpcRequest::FileLocks {
+                session_id: "abc".into(),
+                action: engine_protocol::FileLockAction::Acquire {
+                    path: "src/a b.rs".into()
+                }
+            }
+        );
     }
 
     #[test]

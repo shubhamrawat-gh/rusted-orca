@@ -45,6 +45,24 @@ pub enum Event {
         item_id: Uuid,
         text: String,
     },
+    ToolCallDelta {
+        turn_id: Uuid,
+        index: u32,
+        id: Option<String>,
+        name: Option<String>,
+        arguments: Option<String>,
+    },
+    Usage {
+        turn_id: Uuid,
+        input_tokens: u64,
+        output_tokens: u64,
+        cached_input_tokens: u64,
+        estimated_cost_usd_micros: Option<u64>,
+    },
+    TurnError {
+        turn_id: Uuid,
+        message: String,
+    },
     TurnEnded {
         turn_id: Uuid,
         outcome: TurnOutcome,

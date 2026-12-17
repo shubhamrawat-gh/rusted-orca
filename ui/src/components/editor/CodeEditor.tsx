@@ -12,6 +12,8 @@ import { Compartment, EditorState, type Extension } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view';
 import { Save, X } from 'lucide-react';
+import { useAppStore } from '../../store/useAppStore';
+import { FileLockButton, blocksEditor, useFileLock } from '../inspector/FileLocks';
 import type { FileDocument } from '../../lib/types';
 
 function languageExtensionFor(path: string): Extension {
@@ -67,9 +69,13 @@ export function CodeEditor({
   targetLine: number | null;
   theme: 'dark' | 'light';
   saving: boolean;
-  onSave: (relPath: string, content: string) => Promise<void>;
+  onSave: (relPath: string, content: string) => Promise<boolean>;
   onClose: () => void;
 }): React.JSX.Element {
+  const lock = useFileLock(fileDoc.path);
+  const blocked = blocksEditor(lock, useAppStore(s => s.activeWorktreeId));
+  const readOnly = blocked || fileDoc.truncated;
+  const access = useRef(new Compartment());
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const themeCompRef = useRef(new Compartment());
@@ -81,18 +87,19 @@ export function CodeEditor({
   const docRef = useRef(fileDoc);
   docRef.current = fileDoc;
 
+  function saveCommand() {
+    const view = viewRef.current;
+    if (!view || view.state.readOnly) return true;
+    const snapshot = view.state.doc;
+    void onSaveRef.current(docRef.current.path, snapshot.toString()).then(saved => {
+      if (saved && viewRef.current === view && view.state.doc === snapshot) setDirty(false);
+    });
+    return true;
+  }
+
   useEffect(() => {
     const host = hostRef.current;
     if (!host || fileDoc.is_binary) return;
-
-    const saveCommand = () => {
-      const cur = docRef.current;
-      if (cur.is_binary || cur.truncated || !viewRef.current) return true;
-      void onSaveRef.current(cur.path, viewRef.current.state.doc.toString()).then(() => {
-        setDirty(false);
-      });
-      return true;
-    };
 
     const state = EditorState.create({
       doc: fileDoc.content,
@@ -100,7 +107,7 @@ export function CodeEditor({
         lineNumbers(),
         highlightActiveLine(),
         history(),
-        EditorView.editable.of(!fileDoc.truncated),
+        access.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
         keymap.of([
           { key: 'Mod-s', run: saveCommand },
           indentWithTab,
@@ -133,7 +140,13 @@ export function CodeEditor({
     };
     // Rebuild editor when fileDoc.path changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fileDoc.path, fileDoc.is_binary]);
+  }, [fileDoc.abs_path, fileDoc.is_binary]);
+
+  useEffect(() => {
+    viewRef.current?.dispatch({
+      effects: access.current.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)])
+    });
+  }, [readOnly]);
 
   useEffect(() => {
     if (viewRef.current) {
@@ -170,17 +183,12 @@ export function CodeEditor({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5">
+          <FileLockButton mode="editor" path={fileDoc.path} />
           {!fileDoc.is_binary && !fileDoc.truncated ? (
             <button
               type="button"
-              disabled={!dirty || saving}
-              onClick={() => {
-                if (viewRef.current) {
-                  void onSave(fileDoc.path, viewRef.current.state.doc.toString()).then(() =>
-                    setDirty(false)
-                  );
-                }
-              }}
+              disabled={!dirty || saving || blocked}
+              onClick={saveCommand}
               className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border bg-secondary px-2 text-xs font-medium text-foreground hover:bg-accent disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Save className="size-3" />

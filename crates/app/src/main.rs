@@ -630,6 +630,42 @@ async fn git_commit(
 }
 
 #[tauri::command]
+async fn list_file_locks(
+    state: State<'_, AppState>,
+    worktree_id: String,
+) -> Result<Vec<engine_protocol::FileLock>, String> {
+    run_engine_blocking(state.engine.clone(), "list_file_locks", move |eng| {
+        eng.list_file_locks(&worktree_id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn acquire_file_lock(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    path: String,
+    session_id: Option<String>,
+) -> Result<(), String> {
+    run_engine_blocking(state.engine.clone(), "acquire_file_lock", move |eng| {
+        eng.acquire_file_lock(&worktree_id, &path, session_id.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn release_file_lock(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    id: String,
+) -> Result<(), String> {
+    run_engine_blocking(state.engine.clone(), "release_file_lock", move |eng| {
+        eng.release_file_lock(&worktree_id, &id)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn list_worktree_dir(
     state: State<'_, AppState>,
     worktree_id: String,
@@ -659,9 +695,10 @@ async fn write_worktree_file(
     worktree_id: String,
     rel_path: String,
     content: String,
+    original: Option<String>,
 ) -> Result<FileDocument, String> {
     run_engine_blocking(state.engine.clone(), "write_worktree_file", move |eng| {
-        eng.write_file(&worktree_id, &rel_path, &content)
+        eng.write_file_checked(&worktree_id, &rel_path, &content, original.as_deref())
     })
     .await
 }
@@ -1093,6 +1130,9 @@ fn main() {
             git_unstage_hunk,
             git_discard_hunk,
             git_commit,
+            list_file_locks,
+            acquire_file_lock,
+            release_file_lock,
             list_worktree_dir,
             read_worktree_file,
             write_worktree_file,
