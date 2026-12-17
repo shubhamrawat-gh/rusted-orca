@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+#[cfg(windows)]
 use std::process::Command;
 
 use engine_protocol::AgentPreset;
