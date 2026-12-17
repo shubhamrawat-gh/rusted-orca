@@ -93,7 +93,7 @@ jobs:
           version: 11
 
       - name: Setup Node.js
-        uses: setup-node@v4
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
@@ -111,4 +111,4 @@ jobs:
       - name: Build Tauri bundle & CLI
         run: |
           cargo tauri build --ci
-          cargo build -p cli --release
+          cargo build -p keel-cli --release
