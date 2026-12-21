@@ -59,7 +59,7 @@ export function WorkspaceModals(): React.JSX.Element {
   const [branches, setBranches] = useState<string[]>([]);
   const [agentPrompt, setAgentPrompt] = useState('');
   const [fanOutPrompt, setFanOutPrompt] = useState('');
-  const [fanOutSelected, setFanOutSelected] = useState<string[]>(['claude', 'codex', 'gemini']);
+  const [fanOutSelected, setFanOutSelected] = useState<string[]>(['claude', 'codex', 'antigravity']);
   const [busy, setBusy] = useState(false);
   const submittingAgentRef = useRef(false);
 

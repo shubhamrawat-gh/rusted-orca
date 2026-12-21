@@ -32,7 +32,7 @@ const HERO_TABS: { id: ShowcaseTab; label: string }[] = [
 export function HeroShowcase() {
   const [activeTab, setActiveTab] = useState<ShowcaseTab>('workbench')
   const [selectedAgent, setSelectedAgent] = useState<AgentLogoId>('claude')
-  const [approvedGemini, setApprovedGemini] = useState(false)
+  const [approvedAntigravity, setApprovedAntigravity] = useState(false)
   const [shellTheme, setShellTheme] = useState<'dark' | 'light'>('dark')
 
   return (
@@ -137,12 +137,12 @@ export function HeroShowcase() {
                       output: 'cargo test -p engine-pty · 14 passed, 0 failed',
                     },
                     {
-                      id: 'gemini' as AgentLogoId,
-                      name: 'Gemini CLI',
+                      id: 'antigravity' as AgentLogoId,
+                      name: 'Antigravity CLI',
                       branch: 'fix/settings',
-                      state: approvedGemini ? 'done' : 'needs you',
-                      tone: approvedGemini ? ('jade' as const) : ('amber' as const),
-                      output: approvedGemini
+                      state: approvedAntigravity ? 'done' : 'needs you',
+                      tone: approvedAntigravity ? ('jade' as const) : ('amber' as const),
+                      output: approvedAntigravity
                         ? 'Applied shortcut bindings to SettingsModal.tsx'
                         : 'Allow edit to SettingsModal.tsx? [y/n]',
                       interactive: true,
@@ -200,16 +200,16 @@ export function HeroShowcase() {
                               tapScale={motionScale.press}
                               onClick={(e) => {
                                 e.stopPropagation()
-                                setApprovedGemini((v) => !v)
+                                setApprovedAntigravity((v) => !v)
                               }}
                               className={cn(
                                 'inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] font-medium cursor-pointer',
-                                approvedGemini
+                                approvedAntigravity
                                   ? 'text-jade'
                                   : 'bg-rust text-[#090807] hover:bg-rust-hover',
                               )}
                             >
-                              {approvedGemini ? (
+                              {approvedAntigravity ? (
                                 <>
                                   <Check className="size-3" />
                                   <span>Approved</span>

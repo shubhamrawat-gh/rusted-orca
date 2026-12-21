@@ -119,7 +119,7 @@ export function ComputerUseSettingsPane(): React.JSX.Element {
               ) : null}
             </div>
             <p className="text-[12px] text-muted-foreground">
-              Installs instructions so Claude, Codex, Gemini, Cursor, and OpenCode know how to inspect desktop apps safely.
+              Installs instructions so Claude, Codex, Antigravity, Cursor, and OpenCode know how to inspect desktop apps safely.
             </p>
           </div>
 

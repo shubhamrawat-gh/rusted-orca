@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod chat;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -1042,6 +1044,7 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
+        .manage(chat::ActiveChats::default())
         .manage(AppState {
             engine,
             attach_tasks: Mutex::new(HashMap::new()),
@@ -1092,6 +1095,11 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            chat::chat_catalog,
+            chat::chat_models,
+            chat::chat_credentials,
+            chat::chat_send,
+            chat::chat_stop,
             get_bootstrap,
             get_hud_snapshot,
             pick_project_folder,

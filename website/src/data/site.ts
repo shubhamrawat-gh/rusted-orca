@@ -91,11 +91,11 @@ export const AGENTS = [
     note: 'Isolated profile launch; skips daemon socket limits on Windows (--no-daemon).',
   },
   {
-    id: 'gemini',
-    name: 'gemini',
+    id: 'antigravity',
+    name: 'antigravity',
     promptMode: 'flag',
     flag: '-i',
-    command: 'gemini',
+    command: 'agy',
     note: 'Interactive prompt flag (-i) with real-time working/done classification.',
   },
   {
@@ -569,9 +569,9 @@ needs_input_patterns = ["Allow", "Approve", "(y/n)"]
 done_patterns = ["Done", "Completed"]
 
 [[presets]]
-id = "gemini"
-name = "Gemini CLI"
-command = "gemini"
+id = "antigravity"
+name = "Antigravity CLI"
+command = "agy"
 args = []
 prompt_mode = "flag"
 prompt_flag = "-i"`
@@ -643,7 +643,7 @@ export const FAQS = [
   {
     question: 'What does Keel do?',
     answer:
-      'Keel runs multiple CLI coding agents side by side, including Claude Code, Codex, and Gemini. Each agent works in its own git branch worktree with split terminal panes and a git diff panel.',
+      'Keel runs multiple CLI coding agents side by side, including Claude Code, Codex, and Antigravity. Each agent works in its own git branch worktree with split terminal panes and a git diff panel.',
   },
   {
     question: 'Does it eliminate Electron?',
@@ -653,7 +653,7 @@ export const FAQS = [
   {
     question: 'Which CLI coding agents work out of the box?',
     answer:
-      'Built-in presets cover claude, codex, gemini, cursor, opencode, aider, and your system shell. You can add custom tools or change flags in config.toml and agents.toml.',
+      'Built-in presets cover claude, codex, antigravity, cursor, opencode, aider, and your system shell. You can add custom tools or change flags in config.toml and agents.toml.',
   },
   {
     question: 'Does Keel modify my git repository or hooks?',

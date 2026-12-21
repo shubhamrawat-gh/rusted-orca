@@ -1,0 +1,58 @@
+.kc-shade {
+  position: fixed; inset: 0; background: #0009; z-index: 120;
+}
+.kc-chat, .kc-picker {
+  position: fixed; display: flex; flex-direction: column; z-index: 120;
+  color: var(--foreground); background: var(--background);
+  font-size: 14px; border: 1px solid var(--border); border-radius: 15px;
+  box-shadow: 0 14px 55px #0006; overflow: hidden; outline: none;
+}
+.kc-chat { inset: 40px 3vw 4vh; }
+.kc-picker {
+  background: var(--card); width: min(610px, 90vw); max-height: 78vh;
+  left: 50%; top: 50%; transform: translate(-50%, -50%);
+}
+:is(.kc-chat, .kc-picker) svg { width: 16px; height: 16px; flex-shrink: 0; }
+:is(.kc-chat, .kc-picker) button {
+  display: inline-flex; align-items: center; gap: 7px; font-weight: 500; cursor: pointer;
+  padding: 8px; border-radius: 7px; transition: background-color 120ms, color 120ms;
+}
+:is(.kc-chat, .kc-picker) button:hover:enabled { background: var(--accent); }
+:is(.kc-chat, .kc-picker) button:disabled { opacity: .45; cursor: default; }
+:is(.kc-chat, .kc-picker) button:focus-visible { outline: 2px solid #f97316; outline-offset: -2px; }
+.kc-bar { display: flex; gap: 10px; align-items: center; padding: 10px 16px; }
+.kc-chat .kc-bar { font-size: 13px; border-bottom: 1px solid var(--border); }
+.kc-bar button, .kc-footer, .kc-search, .kc-fields p, .kc-options p, .kc-options small { color: var(--muted-foreground); }
+.kc-main { flex: 1; min-height: 0; display: flex; align-items: center; flex-direction: column; }
+.kc-empty { justify-content: center; gap: 30px; }
+.kc-brand {
+  display: flex; gap: 14px; align-items: center; font-size: clamp(46px, 7vw, 84px);
+  letter-spacing: -.065em; font-weight: 650; opacity: .26; line-height: 1;
+}
+.kc-brand img { width: .92em; height: .92em; }
+.kc-bottom, .kc-thread article { width: min(800px, 90%); margin-inline: auto; }
+.kc-bottom { padding-block: 14px 20px; }
+.kc-composer { border-radius: 15px; border: 1px solid var(--border); background: var(--card); padding: 12px; box-shadow: 0 3px 12px #0002; }
+.kc-composer:focus-within { border-color: color-mix(in srgb, var(--foreground) 28%, var(--border)); }
+.kc-composer textarea { field-sizing: content; max-height: 25vh; min-height: 55px; padding: 4px 6px; width: 100%; resize: none; outline: none; }
+.kc-composer select { background: var(--card); color: var(--muted-foreground); font-size: 13px; }
+.kc-composer .kc-cta, .kc-fields .kc-cta { background: #f97316; color: #180b00; }
+:is(.kc-chat, .kc-picker) .kc-cta:hover:enabled { background: #fb923c; }
+.kc-footer { display: flex; align-items: center; gap: 7px; font-size: 12px; margin: 12px; }
+.kc-thread { flex: 1; width: 100%; overflow-y: auto; padding-block: 22px; user-select: text; }
+.kc-thread article { margin-bottom: 24px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kc-thread strong { display: block; font-size: 12px; color: var(--muted-foreground); margin-bottom: 5px; }
+.kc-thread [data-role=user] { padding: 14px 18px; background: var(--card); border-radius: 12px; }
+.kc-picker .kc-bar { padding: 14px 16px 3px 20px; }
+.kc-search { display: flex; gap: 10px; padding: 12px 20px 16px; align-items: center; border-bottom: 1px solid var(--border); }
+.kc-search input { flex: 1; outline: none; color: var(--foreground); }
+.kc-options { overflow-y: auto; padding: 8px; }
+.kc-options p { padding: 12px; font-size: 12px; }
+.kc-options .kc-option { flex: 1; width: 100%; min-width: 0; padding: 10px 12px; gap: 11px; }
+.kc-item { display: flex; align-items: center; }
+.kc-item [aria-pressed=false] { opacity: .45; }
+.kc-item [aria-pressed=true] { color: #f97316; }
+.kc-initial { width: 21px; line-height: 21px; background: var(--muted); border-radius: 5px; font-size: 12px; }
+.kc-fields { padding: 14px 20px 20px; display: grid; gap: 16px; font-size: 13px; overflow-y: auto; }
+.kc-fields input { display: block; width: 100%; margin-top: 6px; border-radius: 7px; border: 1px solid var(--border); padding: 10px; background: var(--background); }
+.kc-error { color: var(--destructive); padding: 12px 18px; font-size: 13px; overflow-wrap: anywhere; }

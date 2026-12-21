@@ -117,7 +117,8 @@ pub fn agent_permission_args(
         ("codex", AgentPermissionChoice::FullAccess) => {
             &["--dangerously-bypass-approvals-and-sandbox"]
         }
-        ("gemini" | "cursor" | "copilot", AgentPermissionChoice::FullAccess) => &["--yolo"],
+        ("antigravity", AgentPermissionChoice::FullAccess) => &["--dangerously-skip-permissions"],
+        ("cursor" | "copilot", AgentPermissionChoice::FullAccess) => &["--yolo"],
         ("aider", AgentPermissionChoice::FullAccess) => &["--yes-always"],
         ("amp", AgentPermissionChoice::FullAccess) => &["--dangerously-allow-all"],
         ("kiro", AgentPermissionChoice::FullAccess) => &["--trust-all-tools"],
@@ -160,7 +161,7 @@ pub fn agent_docs_url(agent_id: &str) -> &'static str {
     match agent_id {
         "claude" | "claude-agent-teams" => "https://docs.anthropic.com/en/docs/claude-code",
         "codex" => "https://developers.openai.com/codex/cli",
-        "gemini" => "https://github.com/google-gemini/gemini-cli",
+        "antigravity" => "https://antigravity.google/docs/cli/",
         "cursor" => "https://docs.cursor.com/en/cli/overview",
         "opencode" => "https://opencode.ai/docs",
         "aider" => "https://aider.chat/docs/install.html",
@@ -267,12 +268,26 @@ pub fn official_agent_install_spec(agent_id: &str) -> Option<AgentInstallSpec> {
                 ("Codex", "npm install -g @openai/codex", true, false)
             }
         }
-        "gemini" => (
-            "Gemini CLI",
-            "npm install -g @google/gemini-cli",
-            true,
-            false,
-        ),
+        "antigravity" => {
+            #[cfg(windows)]
+            {
+                (
+                    "Antigravity CLI",
+                    "irm https://antigravity.google/cli/install.ps1 | iex",
+                    false,
+                    true,
+                )
+            }
+            #[cfg(not(windows))]
+            {
+                (
+                    "Antigravity CLI",
+                    "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+                    false,
+                    false,
+                )
+            }
+        }
         "cursor" => {
             #[cfg(windows)]
             {
@@ -293,7 +308,7 @@ pub fn official_agent_install_spec(agent_id: &str) -> Option<AgentInstallSpec> {
                 )
             }
         }
-        "opencode" => ("OpenCode", "npm install -g opencode-ai", true, false),
+        "opencode" => ("OpenCode", "npm install -g @opencode/cli", true, false),
         "aider" => {
             #[cfg(windows)]
             {

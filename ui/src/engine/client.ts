@@ -117,7 +117,6 @@ const DEFAULT_CONFIG: AppConfig = {
     managed_display_names: {},
     claude_usage_polling: true,
     claude_switch_running_sessions: 'ask',
-    gemini_cli_oauth_enabled: false,
     minimax_endpoint: 'overseas',
     minimax_group_id: '',
     minimax_usage_models: '',
@@ -265,13 +264,13 @@ function createPreviewState(): PreviewFixtureState {
   const s4: TerminalSessionInfo = {
     id: 'sess-4',
     worktree_id: 'wt-fix',
-    title: 'gemini — latency audit',
+    title: 'antigravity — latency audit',
     shell: 'pwsh',
     cols: 100,
     rows: 30,
     buffer_bytes: 9216,
     buffer_capacity: 4 * 1024 * 1024,
-    agent_preset: 'gemini',
+    agent_preset: 'antigravity',
     agent_status: 'done'
   };
 
@@ -429,17 +428,17 @@ function defaultPreviewPresets(): AgentPreset[] {
       done_patterns: []
     },
     {
-      id: 'gemini',
-      name: 'Gemini CLI',
-      command: 'gemini',
+      id: 'antigravity',
+      name: 'Antigravity CLI',
+      command: 'agy',
       args: [],
       launch_mode: 'via-shell',
       env: {},
       icon: 'cpu',
       prompt_mode: 'flag',
       prompt_flag: '-i',
-      resume_args: ['--resume', 'latest'],
-      yolo_args: ['--yolo'],
+      resume_args: ['--continue'],
+      yolo_args: ['--dangerously-skip-permissions'],
       working_patterns: [],
       needs_input_patterns: [],
       done_patterns: []
@@ -1259,23 +1258,23 @@ export const engineClient = {
             ? `C:/Users/demo/.local/bin/${p.command}.exe`
             : null,
           supported_permissions: ['own', 'ask', 'auto', 'full-access'],
-          default_full_access_flag: p.id === 'claude' ? '--dangerously-skip-permissions' : '--yolo',
+          default_full_access_flag: ['claude', 'antigravity'].includes(p.id) ? '--dangerously-skip-permissions' : '--yolo',
           docs_url: 'https://github.com',
           install_command:
-            p.id === 'gemini'
-              ? 'npm install -g @google/gemini-cli'
+            p.id === 'antigravity'
+              ? 'irm https://antigravity.google/cli/install.ps1 | iex'
               : p.id === 'cursor'
                 ? "irm 'https://cursor.com/install?win32=true' | iex"
                 : p.id === 'aider'
                   ? 'irm https://aider.chat/install.ps1 | iex'
                   : p.id === 'opencode'
-                    ? 'npm install -g opencode-ai'
+                    ? 'npm install -g @opencode/cli'
                     : p.id === 'codex'
                       ? 'npm install -g @openai/codex'
                       : p.id === 'claude'
                         ? 'irm https://claude.ai/install.ps1 | iex'
                         : null,
-          install_available: ['claude', 'codex', 'gemini', 'cursor', 'opencode', 'aider'].includes(
+          install_available: ['claude', 'codex', 'antigravity', 'cursor', 'opencode', 'aider'].includes(
             p.id
           )
         }))
@@ -1560,8 +1559,8 @@ const previewSkillState = new Map<string, AgentSkillStatus>([
           agent_cli_detected: true
         },
         {
-          agent_id: 'gemini',
-          agent_name: 'Gemini CLI',
+          agent_id: 'antigravity',
+          agent_name: 'Antigravity CLI',
           skill_dir: '~/.gemini/skills/keel-orchestration',
           installed: false,
           agent_cli_detected: true
@@ -1744,12 +1743,12 @@ function previewProviderAccounts(): ProviderAccountsSnapshot {
         warning: null
       },
       {
-        provider: 'gemini',
-        label: 'Gemini CLI',
+        provider: 'antigravity',
+        label: 'Antigravity CLI',
         signed_in: false,
         email: null,
         plan: null,
-        auth_source: '~/.gemini',
+        auth_source: 'Official CLI',
         warning: null
       },
       {

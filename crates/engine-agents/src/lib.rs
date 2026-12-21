@@ -105,7 +105,7 @@ pub fn load_presets_from_toml(toml_text: &str) -> Result<Vec<AgentPreset>, Agent
     Ok(doc.presets)
 }
 
-/// Returns the shipped TOML-defined presets (`claude`, `codex`, `gemini`, `cursor`, `opencode`, `aider`, `shell`).
+/// Returns the shipped TOML-defined presets (`claude`, `codex`, `antigravity`, `cursor`, `opencode`, `aider`, `shell`).
 pub fn builtin_presets() -> Vec<AgentPreset> {
     load_presets_from_toml(BUILTIN_PRESETS_TOML).unwrap_or_default()
 }
@@ -296,7 +296,13 @@ mod tests {
         let presets = load_presets_from_toml(BUILTIN_PRESETS_TOML).expect("valid builtin TOML");
         let ids: Vec<&str> = presets.iter().map(|p| p.id.as_str()).collect();
         for req in [
-            "claude", "codex", "gemini", "cursor", "opencode", "aider", "shell",
+            "claude",
+            "codex",
+            "antigravity",
+            "cursor",
+            "opencode",
+            "aider",
+            "shell",
         ] {
             assert!(ids.contains(&req), "missing preset {req}");
         }
@@ -307,14 +313,14 @@ mod tests {
         let base = builtin_presets();
         let custom_toml = r#"
             [[presets]]
-            id = "gemini"
-            name = "Gemini Custom"
-            command = "gemini"
+            id = "antigravity"
+            name = "Antigravity Custom"
+            command = "agy"
             args = ["--sandbox"]
             icon = "diamond"
             prompt_mode = "flag"
             prompt_flag = "-i"
-            env = { GEMINI_MODEL = "pro" }
+            env = { ANTIGRAVITY_MODEL = "pro" }
 
             [[presets]]
             id = "mock"
@@ -323,13 +329,13 @@ mod tests {
             args = ["agent.mjs"]
             prompt_mode = "positional"
         "#;
-        let base_gemini = base
+        let base_antigravity = base
             .iter()
-            .find(|p| p.id == "gemini")
+            .find(|p| p.id == "antigravity")
             .cloned()
-            .expect("builtin gemini");
+            .expect("builtin antigravity");
         let resume_yolo = build_launch_invocation_with_options(
-            &base_gemini,
+            &base_antigravity,
             &LaunchOptions {
                 prompt: Some("continue task"),
                 resume: true,
@@ -339,18 +345,26 @@ mod tests {
         );
         assert_eq!(
             resume_yolo.args,
-            vec!["--resume", "latest", "--yolo", "-i", "continue task"]
+            vec![
+                "--continue",
+                "--dangerously-skip-permissions",
+                "-i",
+                "continue task"
+            ]
         );
 
         let custom = load_presets_from_toml(custom_toml).expect("parse custom TOML");
         let merged = merge_presets(base, &custom).expect("merge presets");
         assert_eq!(merged.len(), 8);
 
-        let gemini = merged.iter().find(|p| p.id == "gemini").expect("gemini");
-        let inv = build_launch_invocation(gemini, Some("Fix auth bug"));
-        assert_eq!(inv.program, "gemini");
+        let antigravity = merged
+            .iter()
+            .find(|p| p.id == "antigravity")
+            .expect("antigravity");
+        let inv = build_launch_invocation(antigravity, Some("Fix auth bug"));
+        assert_eq!(inv.program, "agy");
         assert_eq!(inv.args, vec!["--sandbox", "-i", "Fix auth bug"]);
-        assert_eq!(inv.env, vec![("GEMINI_MODEL".into(), "pro".into())]);
+        assert_eq!(inv.env, vec![("ANTIGRAVITY_MODEL".into(), "pro".into())]);
         assert!(inv.stdin_prompt.is_none());
 
         let shell = merged.iter().find(|p| p.id == "shell").expect("shell");
@@ -363,22 +377,39 @@ mod tests {
     fn plans_collision_free_fanout_branches() {
         let plans = plan_fanout_worktrees(
             "Refactor Auth & Tests!",
-            &["claude".into(), "claude".into(), "gemini".into()],
+            &["claude".into(), "claude".into(), "antigravity".into()],
             &["main".into(), "fanout/refactor-auth-tests-claude".into()],
         );
         assert_eq!(plans.len(), 3);
         assert_eq!(plans[0].branch, "fanout/refactor-auth-tests-claude-2");
         assert_eq!(plans[1].branch, "fanout/refactor-auth-tests-claude-3");
-        assert_eq!(plans[2].branch, "fanout/refactor-auth-tests-gemini");
+        assert_eq!(plans[2].branch, "fanout/refactor-auth-tests-antigravity");
     }
 
     #[test]
     fn resolves_official_install_specs_for_builtin_agents() {
-        for id in ["claude", "codex", "gemini", "cursor", "opencode", "aider"] {
+        for id in [
+            "claude",
+            "codex",
+            "antigravity",
+            "cursor",
+            "opencode",
+            "aider",
+        ] {
             let spec = official_agent_install_spec(id).expect("official install spec");
             assert!(!spec.command_text.is_empty());
             assert!(!spec.program.is_empty());
         }
         assert!(official_agent_install_spec("custom-unknown").is_none());
+        #[cfg(windows)]
+        {
+            let agy = official_agent_install_spec("antigravity").expect("installer");
+            assert_eq!(
+                agy.command_text,
+                "irm https://antigravity.google/cli/install.ps1 | iex"
+            );
+            assert!(!agy.requires_npm);
+            assert!(official_agent_install_spec("gemini").is_none());
+        }
     }
 }

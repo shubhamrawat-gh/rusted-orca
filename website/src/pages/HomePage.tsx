@@ -51,7 +51,7 @@ const DESKTOP_BENTO = [
     surfaceClass: 'tile-amber',
     kickerClass: 'text-amber',
     title: 'Live prompt detection',
-    detail: 'Claude, Codex, and Gemini report working, input-needed, and done states.',
+    detail: 'Claude, Codex, and Antigravity report working, input-needed, and done states.',
     cta: 'Engine',
   },
   {

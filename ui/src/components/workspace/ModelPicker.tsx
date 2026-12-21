@@ -1,0 +1,197 @@
+import { useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { ArrowLeft, Check, ChevronRight, KeyRound, Plus, Search, Star, X } from 'lucide-react';
+import { Dialog } from 'radix-ui';
+import { matchesModelSearch } from '../../lib/modelSearch';
+
+type Service = { id: string; url: string; name: string; ready: boolean; saved: boolean };
+type Model = { id: string; name: string; context: number; reasoning: boolean };
+export type Selection = { service: Service; model: Model };
+
+export function recall<T>(key: string, fallback: T): T {
+  try { return JSON.parse(localStorage.getItem('keel.chat.' + key) ?? 'null') ?? fallback; }
+  catch { return fallback; }
+}
+export function remember(key: string, value: unknown) {
+  localStorage.setItem('keel.chat.' + key, JSON.stringify(value));
+}
+function same(a: Service, b: Service) {
+  return a.id === b.id && a.url === b.url;
+}
+function identity(s: Selection) {
+  return JSON.stringify([s.service.id, s.service.url, s.model.id]);
+}
+
+const custom: Service = { id: 'keel-custom', name: '', url: '', ready: false, saved: false };
+const popular = ['openai', 'anthropic', 'google', 'openrouter', 'deepinfra', 'deepseek', 'groq'];
+
+export function ModelPicker({ selected, providers, choose, close }: {
+  selected: Selection | null;
+  providers: boolean;
+  choose: (item: Selection | null) => void;
+  close: () => void;
+}) {
+  const [services, setServices] = useState<Service[]>([]);
+  const [target, setTarget] = useState<Service | null>(providers ? null : selected?.service ?? null);
+  const [edit, setEdit] = useState(false);
+  const [key, setKey] = useState('');
+  const [query, setQuery] = useState('');
+  const [models, setModels] = useState<Model[]>([]);
+  const [favorites, setFavorites] = useState<string[]>(() => recall('favorites', []));
+  const [recent, setRecent] = useState<Selection[]>(() => recall('recent', []));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setError('');
+    setLoading(true);
+    if (edit) { setLoading(false); return; }
+    const load = target
+      ? invoke<Model[]>('chat_models', { target }).then(items => {
+          if (alive) setModels(items.sort((a, b) => a.name.localeCompare(b.name)));
+        })
+      : invoke<Service[]>('chat_catalog').then(items => {
+          const saved = recall<Service[]>('custom', []);
+          const rank = (s: Service) => s.ready ? -2 : popular.includes(s.id) ? -1 : 0;
+          if (alive) setServices([...saved, ...items].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)));
+        });
+    load.catch(e => { if (alive) setError(String(e)); }).finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [target, edit]);
+
+  function view(next: Service | null, credentials = false) {
+    setTarget(next);
+    setEdit(credentials);
+    setKey('');
+    setQuery('');
+    setModels([]);
+    setError('');
+  }
+
+  async function save(forget = false) {
+    if (!target || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await invoke<Service>('chat_credentials', {
+        target: { id: target.id, url: target.url.trim() }, name: target.name.trim(),
+        key: forget ? null : key.trim() || null, forget
+      });
+      if (updated.id === custom.id && (forget || updated.ready)) {
+        const others = recall<Service[]>('custom', []).filter(s => !same(s, updated));
+        remember('custom', forget ? others : [updated, ...others]);
+      }
+      if (selected && same(selected.service, updated)) {
+        choose(forget ? null : { ...selected, service: updated });
+      }
+      if (forget) {
+        const remaining = recent.filter(item => !same(item.service, updated));
+        remember('recent', remaining);
+        setRecent(remaining);
+        view(null);
+      } else if (!updated.ready) {
+        setError('An API key is required for this endpoint.');
+      } else {
+        view(updated);
+      }
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); setKey(''); }
+  }
+
+  function pick(item: Selection) {
+    remember('recent', [item, ...recent.filter(s => identity(s) !== identity(item))].slice(0, 10));
+    choose(item);
+    close();
+  }
+
+  const matches = (item: Selection) => matchesModelSearch(query,
+    [item.model.name, item.model.id, item.service.name + ' ' + item.model.name]);
+  const rows = target ? models.map(model => ({ service: target, model })).filter(matches) : [];
+  const recentRows = recent.filter(item => target && same(item.service, target) && matches(item));
+  const fav = (s: Selection) => favorites.includes(identity(s));
+  const groups: [string, Selection[]][] = [
+    ['Favorites', rows.filter(fav)],
+    ['Recent', recentRows.filter(s => !fav(s))],
+    [target?.name ?? '', rows.filter(s => !fav(s) && !recentRows.some(r => identity(r) === identity(s)))]
+  ];
+  const title = edit ? target?.name || 'Custom provider' : target ? 'Choose a model' : 'Providers';
+  const manual = query.trim();
+  return <Dialog.Root open onOpenChange={open => { if (!open && !busy) close(); }}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="kc-shade" />
+      <Dialog.Content className="kc-picker" aria-describedby={undefined}>
+        <div className="kc-bar">
+          {target && <button aria-label="All providers" disabled={busy} onClick={() => view(null)}><ArrowLeft /></button>}
+          <Dialog.Title className="min-w-0 flex-1 truncate font-semibold">{title}</Dialog.Title>
+          {target && !edit && <button onClick={() => view(target, true)}><KeyRound /> Connection</button>}
+          <Dialog.Close disabled={busy} aria-label="Close picker"><X /></Dialog.Close>
+        </div>
+        {edit && target ? <form className="kc-fields" onSubmit={e => { e.preventDefault(); void save(); }}>
+          {target.id === custom.id && !target.ready && <>
+            <label>Provider name<input required placeholder="Local models" value={target.name}
+              onChange={e => setTarget({ ...target, name: e.target.value })} /></label>
+            <label>OpenAI-compatible base URL<input required type="url" placeholder="http://localhost:11434/v1"
+              value={target.url} onChange={e => setTarget({ ...target, url: e.target.value })} /></label>
+          </>}
+          {(target.id !== custom.id || target.ready) && <p className="break-all">{target.url}</p>}
+          <label>API key<input type="password" autoComplete="off" value={key}
+            placeholder={target.saved ? 'Replace saved key' : 'Optional for local servers'}
+            onChange={e => setKey(e.target.value)} /></label>
+          <p>Keys stay in Windows Credential Manager and are shared with the Keel CLI.</p>
+          <div className="flex gap-2">
+            {(target.saved || (target.id === custom.id && target.ready)) &&
+              <button disabled={busy} type="button" onClick={() => {
+                if (window.confirm('Remove this connection and its saved Keel key?')) void save(true);
+              }}>Disconnect</button>}
+            <button className="kc-cta ml-auto" disabled={busy}>{busy ? 'Saving…' : 'Choose model'}<ChevronRight /></button>
+          </div>
+        </form> : <>
+          <label className="kc-search"><Search />
+            <input key={target?.url ?? 'providers'} autoFocus value={query} onChange={e => setQuery(e.target.value)}
+              placeholder={target ? 'Search models or enter a model ID' : 'Search providers'} />
+          </label>
+          <div className="kc-options">
+            {!loading && !target && !services.some(s => matchesModelSearch(query, [s.name, s.id])) &&
+              <p>No matching providers. Add an OpenAI-compatible endpoint above.</p>}
+            {loading && <p>Loading…</p>}
+            {!target && <>
+              <button className="kc-option" onClick={() => view(custom, true)}><Plus /> Add custom provider</button>
+              {services.filter(s => matchesModelSearch(query, [s.name, s.id])).map(s =>
+                <button className="kc-option" key={s.id + s.url} title={s.url} onClick={() => view(s, !s.ready)}>
+                  <span className="kc-initial">{s.name.slice(0, 1)}</span>
+                  <span className="truncate">{s.name}</span>
+                  {s.ready ? <Check className="ml-auto text-emerald-400" /> : <ChevronRight className="ml-auto opacity-50" />}
+                </button>)}
+            </>}
+            {target && groups.map(([heading, items]) => items.length > 0 && <section key={heading}>
+              <p>{heading}</p>
+              {items.map(item => {
+                const id = identity(item);
+                return <div className="kc-item" key={id}>
+                  <button className="kc-option" onClick={() => pick(item)} title={item.model.id}>
+                    {selected && identity(selected) === id && <Check className="text-orange-400" />}
+                    <span className="truncate">{item.model.name || item.model.id}</span>
+                    {item.model.context > 0 && <small className="ml-auto">{Math.round(item.model.context / 1000)}k</small>}
+                  </button>
+                  <button aria-label={'Favorite ' + item.model.name} aria-pressed={fav(item)} onClick={() => {
+                    const next = fav(item) ? favorites.filter(x => x !== id) : [...favorites, id];
+                    remember('favorites', next);
+                    setFavorites(next);
+                  }}><Star fill={fav(item) ? 'currentColor' : 'none'} /></button>
+                </div>;
+              })}
+            </section>)}
+            {target && manual && !rows.some(s => s.model.id === manual) &&
+              <button className="kc-option" onClick={() => pick({ service: target, model: {
+                id: manual, name: manual, context: 0, reasoning: false
+              } })}><Plus /> Use model ID <span className="truncate">{manual}</span></button>}
+            {target && !loading && !manual && !rows.length && <p>Type a model ID above to use it directly.</p>}
+          </div>
+        </>}
+        {error && <div className="kc-error" role="alert">{error}</div>}
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}

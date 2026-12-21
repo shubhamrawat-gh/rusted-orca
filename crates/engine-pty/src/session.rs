@@ -1278,6 +1278,68 @@ mod tests {
         assert!(!rendered.contains('\x1b'));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn npm_windows_shims_take_priority_over_unix_scripts() {
+        let dir = std::env::temp_dir().join(format!("keel npm {}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("opencode"), "#!/bin/sh").unwrap();
+        std::fs::write(dir.join("opencode.cmd"), "@echo off").unwrap();
+        let resolve = || {
+            engine_protocol::resolve_executable_path_with_search("opencode", Some(dir.as_os_str()))
+        };
+        assert_eq!(resolve(), Some(dir.join("opencode.cmd")));
+        let exe = dir.join(r"node_modules\@opencode\cli\bin\opencode.exe");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"MZ").unwrap();
+        assert_eq!(resolve(), Some(exe));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "requires installed Windows OpenCode and Antigravity CLIs"]
+    async fn windows_installed_agents_return_version_inside_pty() {
+        let mgr = PtyManager::new().unwrap();
+        for program in ["opencode", "agy"] {
+            let session = mgr
+                .spawn_session(SpawnSessionConfig {
+                    id: None,
+                    worktree_id: "probe".into(),
+                    title: None,
+                    cwd: std::env::temp_dir(),
+                    program: program.into(),
+                    args: vec!["--version".into()],
+                    env: vec![],
+                    cols: 96,
+                    rows: 28,
+                    scrollback_cap_bytes: 65536,
+                    agent_preset: None,
+                    launch_mode: Some(LaunchMode::ViaShell),
+                    output_tap: None,
+                })
+                .unwrap();
+            tokio::time::timeout(Duration::from_secs(15), async {
+                loop {
+                    let (screen, _) = mgr.read_screen(&session.id).unwrap();
+                    if screen.split_whitespace().any(|s| {
+                        s.split('.')
+                            .filter(|part| part.parse::<u32>().is_ok())
+                            .count()
+                            >= 2
+                    }) {
+                        println!("{program} version received in Keel PTY: {}", screen.trim());
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            })
+            .await
+            .expect("no version in embedded terminal");
+            let _ = mgr.close_session(&session.id);
+        }
+    }
+
     #[tokio::test]
     async fn via_shell_preserves_spaces_exit_code_and_diagnostics() {
         let mgr = PtyManager::new().expect("create manager");

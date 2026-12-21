@@ -454,15 +454,6 @@ export function AccountsSettingsPane({
           ))}
         </div>
 
-        <label className="flex cursor-pointer items-center justify-between border-t border-border/60 pt-3">
-          <span>Use Gemini CLI credentials (experimental)</span>
-          <input
-            type="checkbox"
-            checked={acc.gemini_cli_oauth_enabled}
-            onChange={(e) => updateAcc({ gemini_cli_oauth_enabled: e.target.checked })}
-            className="size-4 rounded border-input"
-          />
-        </label>
       </section>
 
       {/* API Keys & Usage Providers (DPAPI-protected) */}

@@ -4,8 +4,8 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use crate::Endpoint;
 use keel_auth::Secret;
-use keel_providers::Endpoint;
 use keel_registry::{Limits, Model, Provider, Registry, MAX_SOURCE_BYTES};
 use reqwest::header::{ETAG, IF_NONE_MATCH};
 use serde::Deserialize;
@@ -284,6 +284,10 @@ impl Catalog {
 fn compatible_url(provider: &Provider) -> Option<&str> {
     match provider.id.as_str() {
         "openai" => Some("https://api.openai.com/v1"),
+        "anthropic" => Some("https://api.anthropic.com/v1"),
+        "google" => Some("https://generativelanguage.googleapis.com/v1beta/openai"),
+        "deepseek" => Some("https://api.deepseek.com/v1"),
+        "openrouter" => Some("https://openrouter.ai/api/v1"),
         "groq" => Some("https://api.groq.com/openai/v1"),
         "mistral" => Some("https://api.mistral.ai/v1"),
         "cerebras" => Some("https://api.cerebras.ai/v1"),
@@ -372,7 +376,7 @@ pub async fn refresh() -> Result<()> {
     let cache = Cache::read(&path)
         .ok()
         .filter(|cache| Registry::from_packed(&cache.snapshot).is_ok());
-    let client = keel_providers::http_client(false)?;
+    let client = crate::http_client(false)?;
     let mut request = client.get(CATALOG_URL);
     if let Some(cache) = &cache {
         if !cache.etag.is_empty() {

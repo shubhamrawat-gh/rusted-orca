@@ -37,6 +37,10 @@ SOFTWARE.
 
 ---
 
+## OpenCode
+
+Keel uses [OpenCode’s model search](https://github.com/anomalyco/opencode/blob/2d50bdddc21a9e106e06a875cad1ee729014276c/packages/app/src/providers/models/search.ts) in `ui/src/lib/modelSearch.ts`. Copyright (c) 2025 opencode. Distributed under the [MIT license](LICENSE-OPENCODE-MIT).
+
 ## Bundled Fonts
 
 - **Geist Font (`ui/src/assets/fonts/Geist-Variable.woff2`)** — Licensed under the SIL Open Font License 1.1 (`Copyright (c) Vercel, Inc.`).

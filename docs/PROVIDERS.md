@@ -10,6 +10,14 @@ The C0 embedded snapshot contains **329 provider metadata entries and 10,056 mod
 
 C1 adds the OpenAI-compatible adapter and records its mock and live evidence here. C4 adds the other native adapters and documents each protocol's conformance status. Copilot and other services with restricted or unclear authentication remain policy-gated.
 
+## Windows desktop chat
+
+Keel Chat uses the same Rust streaming Chat Completions client as `keel run`. The picker lists services with a configured compatible base URL, including Deep Infra, OpenAI, OpenRouter, [Google](https://ai.google.dev/gemini-api/docs/openai) and [Anthropic’s compatibility layer](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk). Each service determines model access, reasoning options and pricing. An entry in the list does not imply a live request was tested.
+
+Custom providers must support streaming `POST /chat/completions` with bearer authentication or a local server without a key. Use HTTPS for remote endpoints. HTTP is restricted to loopback. Model discovery uses `GET /models` for custom providers. Reasoning effort is optional and defaults to the provider's settings.
+
+Keel saves endpoint names, URLs, recent models and favorites locally. API keys are scoped to a provider and endpoint in the OS credential store. The app does not import OpenCode tokens. Use the OpenCode terminal for integrations requiring its login flow.
+
 ## Snapshot provenance
 
 - Source retrieved on 2026-12-10. [Models.dev API](https://models.dev/api.json)

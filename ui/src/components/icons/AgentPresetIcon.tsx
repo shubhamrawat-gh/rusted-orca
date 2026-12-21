@@ -1,8 +1,7 @@
 import React from 'react';
-import { Download, TerminalSquare } from 'lucide-react';
+import { Orbit, Download, TerminalSquare } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import cursorIconUrl from '../../assets/agent-icons/cursor.png';
-import geminiIconUrl from '../../assets/agent-icons/gemini.png';
 
 export interface AgentPresetIconProps {
   presetId?: string | null;
@@ -20,7 +19,7 @@ function resolveAgentKind(
 ):
   | 'claude'
   | 'codex'
-  | 'gemini'
+  | 'antigravity'
   | 'cursor'
   | 'opencode'
   | 'aider'
@@ -30,7 +29,7 @@ function resolveAgentKind(
   const hay = `${presetId ?? ''} ${command ?? ''} ${name ?? ''}`.toLowerCase();
   if (hay.includes('claude')) return 'claude';
   if (hay.includes('codex') || hay.includes('openai') || hay.includes('chatgpt')) return 'codex';
-  if (hay.includes('gemini')) return 'gemini';
+  if (hay.includes('antigravity') || command === 'agy') return 'antigravity';
   if (hay.includes('cursor')) return 'cursor';
   if (hay.includes('opencode')) return 'opencode';
   if (hay.includes('aider')) return 'aider';
@@ -186,23 +185,8 @@ export function AgentPresetIcon({
   if (kind === 'codex') {
     return <OpenAIIcon size={size} className={className} />;
   }
-  if (kind === 'gemini') {
-    return (
-      <img
-        src={geminiIconUrl}
-        width={size}
-        height={size}
-        alt=""
-        aria-hidden
-        draggable={false}
-        style={{ width: size, height: size }}
-        className={cn(
-          'block shrink-0 rounded-[3px] object-contain select-none',
-          monochrome && 'grayscale opacity-75',
-          className
-        )}
-      />
-    );
+  if (kind === 'antigravity') {
+    return <Orbit aria-hidden size={size} className={cn(!monochrome && 'text-sky-400', className)} />;
   }
   if (kind === 'cursor') {
     return (

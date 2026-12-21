@@ -14,6 +14,8 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+keel-auth = { path = "../keel-auth" }
+keel-providers = { path = "../keel-providers" }
 engine-core = { path = "../../crates/engine-core" }
 engine-ipc = { path = "../../crates/engine-ipc" }
 engine-platform = { path = "../../crates/engine-platform" }

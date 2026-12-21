@@ -41,9 +41,9 @@ fn candidate_agent_skill_roots() -> Vec<(&'static str, &'static str, &'static st
             home.join(".codex").join("skills"),
         ),
         (
-            "gemini",
-            "Gemini CLI",
-            "gemini",
+            "antigravity",
+            "Antigravity CLI",
+            "agy",
             home.join(".gemini").join("skills"),
         ),
         (

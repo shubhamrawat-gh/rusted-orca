@@ -1,7 +1,6 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod native_chat;
-mod provider_catalog;
 mod tui;
 
 use std::process::ExitCode;

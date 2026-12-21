@@ -1,0 +1,236 @@
+//! Desktop access to the same catalog, credential store and transport as keel run.
+use keel_providers::{
+    catalog::{Catalog, Connection},
+    ChatCompletions, Delta, Message, Role,
+};
+use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use tauri::{ipc::Channel, State};
+use tokio::sync::oneshot;
+
+#[derive(Default)]
+pub struct ActiveChats(Mutex<HashMap<String, oneshot::Sender<()>>>);
+
+#[derive(Deserialize)]
+pub struct Target {
+    id: String,
+    url: String,
+}
+
+impl Target {
+    fn connection(&self) -> Result<Connection, String> {
+        // Bind credentials to the exact URL the user saw, even if config changed.
+        Catalog::open()
+            .and_then(|c| c.connection(&self.id, Some(&self.url)))
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[derive(Serialize)]
+pub struct Service {
+    id: String,
+    name: String,
+    url: String,
+    ready: bool,
+    saved: bool,
+}
+
+fn service(id: String, name: String, connection: &Connection) -> Service {
+    let saved = matches!(keel_auth::load(&connection.account), Ok(Some(_)));
+    Service {
+        id,
+        name,
+        url: connection.endpoint.as_str().to_owned(),
+        saved,
+        ready: saved
+            || connection.endpoint.is_local()
+            || matches!(connection.environment_key(), Ok(Some(_))),
+    }
+}
+
+#[tauri::command]
+pub async fn chat_catalog() -> Result<Vec<Service>, String> {
+    tokio::task::spawn_blocking(|| {
+        let catalog = Catalog::open().map_err(|e| e.to_string())?;
+        let mut names: HashMap<_, _> = catalog
+            .providers()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|p| (p.id, p.name))
+            .collect();
+        Ok(catalog
+            .connections()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|(id, connection)| {
+                let name = names.remove(&id).unwrap_or_else(|| id.clone());
+                service(id, name, &connection)
+            })
+            .collect())
+    })
+    .await
+    .map_err(|_| "Could not read the model catalog".to_owned())?
+}
+
+#[derive(Serialize)]
+pub struct Choice {
+    id: String,
+    name: String,
+    context: u64,
+    reasoning: bool,
+}
+
+#[tauri::command]
+pub async fn chat_models(target: Target) -> Result<Vec<Choice>, String> {
+    if target.id == "keel-custom" {
+        return client(&target)?
+            .0
+            .model_ids()
+            .await
+            .map_err(|e| e.to_string())
+            .map(|ids| {
+                ids.into_iter()
+                    .map(|id| Choice {
+                        name: id.clone(),
+                        id,
+                        context: 0,
+                        reasoning: false,
+                    })
+                    .collect()
+            });
+    }
+    let models = Catalog::open()
+        .and_then(|c| c.models(&target.id))
+        .map_err(|e| e.to_string())?;
+    Ok(models
+        .into_iter()
+        .filter(|(_, m)| {
+            m.modalities.as_ref().is_none_or(|m| {
+                m.input.iter().any(|t| t == "text") && m.output.iter().any(|t| t == "text")
+            })
+        })
+        .map(|(id, m)| Choice {
+            id,
+            name: m.name,
+            context: m.limit.context,
+            reasoning: m.reasoning,
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn chat_credentials(
+    target: Target,
+    name: String,
+    key: Option<String>,
+    forget: bool,
+) -> Result<Service, String> {
+    let connection = target.connection()?;
+    if forget {
+        keel_auth::delete(&connection.account).map_err(|e| e.to_string())?;
+    } else if let Some(key) = key {
+        if matches!(connection.environment_key(), Ok(Some(_))) {
+            return Err(
+                "An environment key is already in use. Unset it before saving another key.".into(),
+            );
+        }
+        let secret = keel_auth::validate(keel_auth::Secret::new(key)).map_err(|e| e.to_string())?;
+        keel_auth::save(&connection.account, &secret).map_err(|e| e.to_string())?;
+    }
+    Ok(service(target.id, name, &connection))
+}
+
+fn client(target: &Target) -> Result<(ChatCompletions, Option<keel_auth::Secret>), String> {
+    let connection = target.connection()?;
+    let secret = connection
+        .key()
+        .map_err(|_| "Connect this provider with an API key first.".to_string())?;
+    let client = ChatCompletions::new(
+        connection.endpoint,
+        secret.as_ref().map(|k| k.as_str()),
+        connection.include_usage,
+    )
+    .map_err(|e| e.to_string())?;
+    Ok((client, secret))
+}
+
+#[derive(Deserialize)]
+pub struct Turn {
+    role: Role,
+    content: String,
+}
+
+#[derive(Deserialize)]
+pub struct Request {
+    id: String,
+    target: Target,
+    model: String,
+    effort: Option<String>,
+    messages: Vec<Turn>,
+}
+
+#[tauri::command]
+pub fn chat_stop(id: String, active: State<'_, ActiveChats>) {
+    if let Some(cancel) = active.0.lock().remove(&id) {
+        let _ = cancel.send(());
+    }
+}
+
+#[tauri::command]
+pub async fn chat_send(
+    request: Request,
+    output: Channel<String>,
+    active: State<'_, ActiveChats>,
+) -> Result<(), String> {
+    let messages: Vec<_> = request
+        .messages
+        .iter()
+        .map(|m| Message {
+            role: m.role,
+            content: &m.content,
+        })
+        .collect();
+    if request.model.trim().is_empty()
+        || messages.is_empty()
+        || !matches!(
+            request.effort.as_deref(),
+            None | Some("low" | "medium" | "high")
+        )
+    {
+        return Err("Choose a model and enter a message.".into());
+    }
+    let (client, key) = client(&request.target)?;
+    let mut redactor = keel_providers::redact::Redactor::new(key.as_ref().map(|k| k.as_str()));
+    let (cancel, stopped) = oneshot::channel();
+    {
+        let mut chats = active.0.lock();
+        if chats.contains_key(&request.id) {
+            return Err("This chat is already running.".into());
+        }
+        chats.insert(request.id.clone(), cancel);
+    }
+    let mut received = false;
+    let result = tokio::select! {
+        _ = stopped => Ok(()),
+        result = client.stream_with_effort(&request.model, &messages, None, request.effort.as_deref(), |delta| {
+            if let Delta::Text(text) = delta {
+                received |= !text.is_empty();
+                let clean = redactor.apply(text);
+                if !clean.is_empty() {
+                    output.send(clean).map_err(|_| std::io::Error::other("Chat closed"))?;
+                }
+            }
+            Ok(())
+        }) => match result {
+            Ok(()) if !received => Err("The provider returned no text. Try a different model.".into()),
+            other => other.map_err(|e| e.to_string()),
+        }
+    };
+    active.0.lock().remove(&request.id);
+    let tail = redactor.finish();
+    if result.is_ok() && !tail.is_empty() {
+        output.send(tail).map_err(|_| "Chat closed".to_owned())?;
+    }
+    result
+}

@@ -110,11 +110,11 @@ async function main() {
     // 1. Verify Agent Toolbar has 1-click preset buttons and muted missing state
     const claudeBtn = page.locator('[data-agent-launcher="claude"] button').first();
     const codexBtn = page.locator('[data-agent-launcher="codex"] button').first();
-    const geminiPill = page.locator('[data-agent-launcher="gemini"]');
+    const antigravityPill = page.locator('[data-agent-launcher="antigravity"]');
     assert((await claudeBtn.count()) === 1, 'Expected Claude Code quick-launch button');
     assert((await codexBtn.count()) === 1, 'Expected Codex quick-launch button');
-    assert((await geminiPill.getAttribute('data-missing')) === 'true', 'Expected missing binary muted state for uninstalled agent');
-    assert((await geminiPill.innerText()).includes('Install'), 'Expected Install hint badge on missing agent');
+    assert((await antigravityPill.getAttribute('data-missing')) === 'true', 'Expected missing binary muted state for uninstalled agent');
+    assert((await antigravityPill.innerText()).includes('Install'), 'Expected Install hint badge on missing agent');
 
     // Click Codex quick-launch -> opens new tab immediately WITHOUT modal prompt blocking
     const tabsBefore = await page.locator('[data-keel-tab]').count();

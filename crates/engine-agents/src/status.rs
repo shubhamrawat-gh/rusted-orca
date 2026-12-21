@@ -9,10 +9,10 @@ use crate::osc_title::{extract_all_osc_titles, extract_osc_notifications};
 use crate::{AgentError, AgentPreset};
 
 const CLAUDE_IDLE_GLYPH: char = '\u{2733}';
-const GEMINI_WORKING_GLYPH: char = '\u{2726}';
-const GEMINI_SILENT_WORKING_GLYPH: char = '\u{23f2}';
-const GEMINI_IDLE_GLYPH: char = '\u{25c7}';
-const GEMINI_PERMISSION_GLYPH: char = '\u{270b}';
+const ANTIGRAVITY_WORKING_GLYPH: char = '\u{2726}';
+const ANTIGRAVITY_SILENT_WORKING_GLYPH: char = '\u{23f2}';
+const ANTIGRAVITY_IDLE_GLYPH: char = '\u{25c7}';
+const ANTIGRAVITY_PERMISSION_GLYPH: char = '\u{270b}';
 const TAIL_CAP_BYTES: usize = 2048;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,7 +168,7 @@ impl AgentStatusTracker {
                 }
             }
 
-            // 2. OSC 0/1/2 title signals (spinners, Gemini glyphs, Claude ready glyph, keywords).
+            // 2. OSC 0/1/2 title signals (spinners, Antigravity glyphs, Claude ready glyph, keywords).
             for title in extract_all_osc_titles(&self.raw_tail) {
                 self.last_title = title.clone();
                 if let Some(title_state) = classify_agent_title(&title, self.status) {
@@ -287,20 +287,20 @@ fn contains_working_glyph(title: &str) -> bool {
     title.chars().any(|c| {
         ('\u{2800}'..='\u{28ff}').contains(&c)
             || ('\u{25d0}'..='\u{25d3}').contains(&c)
-            || c == GEMINI_WORKING_GLYPH
-            || c == GEMINI_SILENT_WORKING_GLYPH
+            || c == ANTIGRAVITY_WORKING_GLYPH
+            || c == ANTIGRAVITY_SILENT_WORKING_GLYPH
     })
 }
 
 /// Classifies an OSC terminal title into an `AgentStatus` when unambiguous glyphs or keywords appear.
 pub fn classify_agent_title(title: &str, current: AgentStatus) -> Option<AgentStatus> {
-    if title.contains(GEMINI_PERMISSION_GLYPH) || contains_permission_keyword(title) {
+    if title.contains(ANTIGRAVITY_PERMISSION_GLYPH) || contains_permission_keyword(title) {
         return Some(AgentStatus::NeedsInput);
     }
     if contains_working_glyph(title) {
         return Some(AgentStatus::Working);
     }
-    if title.contains(GEMINI_IDLE_GLYPH) || title.contains(CLAUDE_IDLE_GLYPH) {
+    if title.contains(ANTIGRAVITY_IDLE_GLYPH) || title.contains(CLAUDE_IDLE_GLYPH) {
         return Some(
             if matches!(
                 current,
@@ -471,12 +471,12 @@ mod tests {
 
     #[test]
     fn duplicate_states_do_not_reemit_notifications_and_exit_does_not_notify() {
-        let gemini = builtin_presets()
+        let antigravity = builtin_presets()
             .into_iter()
-            .find(|p| p.id == "gemini")
-            .expect("gemini preset");
+            .find(|p| p.id == "antigravity")
+            .expect("antigravity preset");
         let mut tracker =
-            AgentStatusTracker::from_preset(Some(&gemini), "Gemini CLI".into()).expect("tracker");
+            AgentStatusTracker::from_preset(Some(&antigravity), "Antigravity CLI".into()).expect("tracker");
 
         let t1 = tracker
             .ingest_bytes("✦ Working\n".as_bytes())
@@ -495,12 +495,12 @@ mod tests {
 
         // Completing from NeedsInput transitions to Done and notifies once.
         let t3 = tracker
-            .ingest_bytes(b"\x1b]0;\xe2\x97\x87 Gemini CLI\x07")
+            .ingest_bytes(b"\x1b]0;\xe2\x97\x87 Antigravity CLI\x07")
             .expect("done");
         assert_eq!(t3.current, AgentStatus::Done);
         assert!(t3.should_notify());
         assert!(tracker
-            .ingest_bytes(b"\x1b]0;\xe2\x97\x87 Gemini CLI\x07")
+            .ingest_bytes(b"\x1b]0;\xe2\x97\x87 Antigravity CLI\x07")
             .is_none());
 
         // Process exit updates state to Exited without notification spam.

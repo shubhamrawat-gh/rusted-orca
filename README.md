@@ -53,7 +53,7 @@ Keel separates terminal ownership, git execution, agent telemetry, and persisten
 |---|---|
 | **Isolated Worktrees** | Recent-first project registry in SQLite WAL (`state.sqlite`), porcelain-v2 worktree lifecycle, branch and ahead/behind tracking, and natural worktree ordering. |
 | **Engine-Owned Terminals** | Native ConPTY and POSIX PTY sessions (`portable-pty`) owned in Rust with `4 MiB` fixed ring buffers, raw binary `Vec<u8>` Tauri IPC streaming, uncontended flush fast-paths, infinite H/V binary splits, and WebGL rendering strictly on visible panes. |
-| **Agent Orchestration** | Built-in presets for `claude`, `codex`, `gemini`, `cursor`, `opencode`, `aider`, and `shell`, multi-worktree **Fan-Out**, real-time OSC/BEL/regex status detection (`idle` · `working` · `needs-input` · `done` · `exited`), nested worker depth guards, and local CLI skill installation. |
+| **Agent Orchestration** | Built-in presets for `claude`, `codex`, `antigravity`, `cursor`, `opencode`, `aider`, and `shell`, multi-worktree **Fan-Out**, real-time OSC/BEL/regex status detection (`idle` · `working` · `needs-input` · `done` · `exited`), nested worker depth guards, and local CLI skill installation. |
 | **Zero-Polling Workspace** | Event-driven `notify` watcher (`250 ms` debounce), file & hunk-level Git stage/unstage/discard, lazy CodeMirror 6 (`Mod+S`), fuzzy Jump & Quick-Open palettes (`Mod+K`, `Mod+P` with `path:line:col`), DPAPI-sealed provider keys, and hot-reloaded TOML configuration. |
 | **Local-First Control** | Cross-platform JSON-RPC control (`keel` CLI) over user-scoped Windows named pipes or Unix domain sockets, paired with zero runtime telemetry. |
 
@@ -118,7 +118,7 @@ bash scripts/bench.sh --soak-secs 10
 
 The Windows x64 installer includes the desktop app and CLI. New Keel terminals automatically use the bundled CLI. The installer is unsigned. Verify its SHA-256 against the release before running it.
 
-To package both binaries on Windows with Tauri CLI 2 and the UI dependencies installed, run `pwsh -File scripts/package-windows.ps1`. The installer and its checksum appear under `release/bundle/nsis` in the Cargo target directory.
+To package both binaries on Windows with Tauri CLI 2 and the UI dependencies installed, run `pwsh -File scripts/package-windows.ps1`. The installer and its checksum appear under `release/bundle/nsis` in the Cargo target directory. The script removes its private Rust build directory when it finishes. Use `-KeepBuildCache` to reuse compiled dependencies or `-BundleOnly` to package an existing release build.
 
 **Prerequisites:** Rust (`stable`, `rustfmt`, `clippy`), Node.js `24+`, `pnpm` `11+`, Git `2.25+`, and `ripgrep` (`rg`).
 
@@ -171,6 +171,12 @@ keel term read <SESSION_ID> [--max-bytes 65536]
 ```
 
 ---
+
+## Chat in the Windows app
+
+Open a project and choose **Keel Chat** in the launch bar. Choose a provider, connect an API key and search for a model. The **+** menu also accepts a custom OpenAI-compatible endpoint. Use a base URL such as `http://localhost:11434/v1`. If model discovery is unavailable, type the exact model ID. The desktop and CLI share the provider catalog and Windows Credential Manager.
+
+Chat sends the conversation to the selected endpoint. It does not read project files or execute tools. For coding agents, launch **OpenCode** or **Antigravity CLI** in the embedded terminal. They manage their own sign-in. See [provider details](docs/PROVIDERS.md).
 
 ## Project file locks
 

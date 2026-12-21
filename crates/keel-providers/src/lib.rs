@@ -1,5 +1,7 @@
 //! Rust transport for providers that implement OpenAI Chat Completions.
 
+pub mod catalog;
+pub mod redact;
 mod sse;
 
 use std::io::Read;
@@ -94,7 +96,7 @@ impl Endpoint {
     }
 }
 
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     System,
@@ -120,6 +122,8 @@ struct StreamRequest<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     max_tokens: Option<u32>,
     stream: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     stream_options: Option<StreamOptions>,
 }
@@ -239,9 +243,17 @@ impl ChatCompletions {
     }
 
     pub async fn check(&self) -> Result<(), Error> {
+        self.model_ids().await.map(|_| ())
+    }
+
+    pub async fn model_ids(&self) -> Result<Vec<String>, Error> {
+        #[derive(Deserialize)]
+        struct Entry {
+            id: Option<String>,
+        }
         #[derive(Deserialize)]
         struct ModelList {
-            data: Vec<serde::de::IgnoredAny>,
+            data: Vec<Entry>,
         }
 
         let endpoint = self.endpoint.route(&["models"])?;
@@ -261,8 +273,7 @@ impl ChatCompletions {
         }
         let list: ModelList = serde_json::from_slice(&bytes).map_err(|_| Error::Protocol)?;
         // An empty model list also proves that the endpoint accepted the request.
-        drop(list.data);
-        Ok(())
+        Ok(list.data.into_iter().filter_map(|m| m.id).collect())
     }
 
     pub async fn stream(
@@ -270,6 +281,18 @@ impl ChatCompletions {
         model: &str,
         messages: &[Message<'_>],
         max_tokens: Option<u32>,
+        emit: impl FnMut(Delta) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        self.stream_with_effort(model, messages, max_tokens, None, emit)
+            .await
+    }
+
+    pub async fn stream_with_effort(
+        &self,
+        model: &str,
+        messages: &[Message<'_>],
+        max_tokens: Option<u32>,
+        reasoning_effort: Option<&str>,
         mut emit: impl FnMut(Delta) -> Result<(), Error>,
     ) -> Result<(), Error> {
         let body = StreamRequest {
@@ -277,6 +300,7 @@ impl ChatCompletions {
             messages,
             max_tokens,
             stream: true,
+            reasoning_effort,
             stream_options: self.include_usage.then_some(StreamOptions {
                 include_usage: true,
             }),

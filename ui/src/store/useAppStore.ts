@@ -137,7 +137,6 @@ const DEFAULT_CONFIG: AppConfig = {
     managed_display_names: {},
     claude_usage_polling: true,
     claude_switch_running_sessions: 'ask',
-    gemini_cli_oauth_enabled: false,
     minimax_endpoint: 'overseas',
     minimax_group_id: '',
     minimax_usage_models: '',

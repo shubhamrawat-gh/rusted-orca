@@ -3,12 +3,12 @@ use std::io::{self, Write};
 use clap::{Args, Subcommand};
 use keel_auth::Secret;
 use keel_chat_proto::{ChatEvent, Event, EventPosition, TurnOutcome, CHAT_PROTOCOL_VERSION};
-use keel_providers::{ChatCompletions, Delta, Message, Role, Usage};
+use keel_providers::{redact::Redactor, ChatCompletions, Delta, Message, Role, Usage};
 use keel_registry::Prices;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::provider_catalog::{self, Catalog};
+use keel_providers::catalog::{self as provider_catalog, Catalog};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const MAX_PROMPT_BYTES: usize = 256 * 1024;
@@ -358,9 +358,9 @@ impl Output<'_> {
     }
 
     fn finish_text(&mut self) -> io::Result<()> {
-        let text = std::mem::take(&mut self.text.pending);
+        let text = self.text.finish();
         self.write_delta(text, false)?;
-        let reasoning = std::mem::take(&mut self.reasoning.pending);
+        let reasoning = self.reasoning.finish();
         self.write_delta(reasoning, true)
     }
 }
@@ -383,43 +383,5 @@ fn usage_event(turn_id: Uuid, usage: Usage, price: Option<&Prices>) -> Event {
         output_tokens: usage.completion_tokens,
         cached_input_tokens: cached,
         estimated_cost_usd_micros,
-    }
-}
-
-// Keep a bounded suffix only when it may be the start of the configured key.
-struct Redactor<'a> {
-    key: Option<&'a str>,
-    pending: String,
-}
-
-impl<'a> Redactor<'a> {
-    fn new(key: Option<&'a str>) -> Self {
-        Self {
-            key,
-            pending: String::new(),
-        }
-    }
-
-    fn apply(&mut self, text: String) -> String {
-        let Some(key) = self.key else { return text };
-        let mut text = if self.pending.is_empty() {
-            text
-        } else {
-            self.pending.push_str(&text);
-            std::mem::take(&mut self.pending)
-        };
-        let start = text.rfind(key).map_or(0, |start| start + key.len());
-        let remaining = &text.as_bytes()[start..];
-        let partial = (1..=remaining.len().min(key.len() - 1))
-            .rev()
-            .find(|&count| remaining.ends_with(&key.as_bytes()[..count]));
-        if let Some(count) = partial {
-            self.pending = text.split_off(text.len() - count);
-        }
-        if start == 0 {
-            text
-        } else {
-            text.replace(key, "[REDACTED]")
-        }
     }
 }

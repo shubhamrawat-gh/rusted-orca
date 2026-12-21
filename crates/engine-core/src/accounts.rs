@@ -207,7 +207,7 @@ pub fn build_provider_accounts_snapshot(
     let detected = [
         ("claude", "Claude Code"),
         ("codex", "Codex"),
-        ("gemini", "Gemini CLI"),
+        ("antigravity", "Antigravity CLI"),
         ("cursor", "Cursor"),
         ("copilot", "GitHub Copilot"),
         ("grok", "Grok"),

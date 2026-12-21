@@ -31,16 +31,16 @@ needs_input_patterns = ["(?i)(approve|confirm|y/n)"]
 done_patterns = ["^\\s*›\\s*$"]
 
 [[presets]]
-id = "gemini"
-name = "Gemini CLI"
-command = "gemini"
+id = "antigravity"
+name = "Antigravity CLI"
+command = "agy"
 args = []
 launch_mode = "via-shell"
 icon = "diamond"
 prompt_mode = "flag"
 prompt_flag = "-i"
-resume_args = ["--resume", "latest"]
-yolo_args = ["--yolo"]
+resume_args = ["--continue"]
+yolo_args = ["--dangerously-skip-permissions"]
 working_patterns = ["✦|⏲|Thinking"]
 needs_input_patterns = ["✋|(?i)(action required|permission)"]
 done_patterns = ["◇"]

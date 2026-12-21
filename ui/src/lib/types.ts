@@ -64,7 +64,6 @@ export interface AccountsConfig {
   managed_display_names: Record<string, Record<string, string>>;
   claude_usage_polling: boolean;
   claude_switch_running_sessions: 'ask' | 'restart' | 'keep' | string;
-  gemini_cli_oauth_enabled: boolean;
   minimax_endpoint: 'overseas' | 'cn' | string;
   minimax_group_id: string;
   minimax_usage_models: string;

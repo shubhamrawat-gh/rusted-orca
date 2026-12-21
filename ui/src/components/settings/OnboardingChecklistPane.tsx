@@ -224,7 +224,7 @@ export function OnboardingChecklistPane({
                 <p className="text-muted-foreground">
                   Install <code className="font-mono">keel-orchestration</code> and{' '}
                   <code className="font-mono">keel-computer-use</code> skills into detected Claude,
-                  Codex, Gemini, Cursor, and OpenCode skill directories.
+                  Codex, Antigravity, Cursor, and OpenCode skill directories.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <button

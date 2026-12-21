@@ -396,6 +396,7 @@ fn windows_extra_cli_dirs() -> Vec<std::path::PathBuf> {
     }
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from) {
         dirs.push(local.join("pnpm"));
+        dirs.push(local.join("agy").join("bin"));
         dirs.push(local.join("cursor-agent"));
         dirs.push(
             local
@@ -450,7 +451,7 @@ pub fn resolve_executable_path_with_search(
 
         let direct = std::path::PathBuf::from(clean);
         if direct.components().count() > 1 {
-            if is_real_executable(&direct) {
+            if direct.extension().is_some() && is_real_executable(&direct) {
                 return Some(direct);
             }
             if direct.extension().is_none() {
@@ -485,13 +486,21 @@ pub fn resolve_executable_path_with_search(
         let has_ext = exts.iter().any(|e| lower.ends_with(e));
         for dir in search_dirs {
             let candidate = dir.join(clean);
-            if is_real_executable(&candidate) {
+            // npm ships a Unix script alongside its Windows shims. PowerShell
+            // can open the extensionless script in a separate terminal via file association.
+            if has_ext && is_real_executable(&candidate) {
                 return Some(candidate);
             }
             if !has_ext {
                 for ext in &exts {
                     let with_ext = dir.join(format!("{clean}{ext}"));
                     if is_real_executable(&with_ext) {
+                        if lower == "opencode" && ext == ".cmd" {
+                            let native = dir.join(r"node_modules\@opencode\cli\bin\opencode.exe");
+                            if is_real_executable(&native) {
+                                return Some(native);
+                            }
+                        }
                         return Some(with_ext);
                     }
                 }
