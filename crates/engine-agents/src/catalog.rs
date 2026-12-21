@@ -2,8 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-#[cfg(windows)]
-use std::process::Command;
 
 use engine_protocol::AgentPreset;
 use serde::{Deserialize, Serialize};
@@ -400,7 +398,7 @@ pub fn detect_agent_catalog(
         .collect()
 }
 
-/// Lists available WSL distros on Windows without stalling if WSL is disabled.
+/// Read registered distributions without launching the Windows WSL installer stub.
 pub fn list_wsl_distros() -> (bool, Vec<String>) {
     #[cfg(not(windows))]
     {
@@ -408,32 +406,22 @@ pub fn list_wsl_distros() -> (bool, Vec<String>) {
     }
     #[cfg(windows)]
     {
-        let Ok(out) = Command::new("wsl.exe").args(["-l", "-q"]).output() else {
+        use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+
+        let Ok(root) = RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Lxss")
+        else {
             return (false, Vec::new());
         };
-        if !out.status.success() {
-            return (false, Vec::new());
-        }
-        // wsl.exe outputs UTF-16LE on Windows; handle both UTF-16LE and UTF-8 safely.
-        let text = if out.stdout.len() >= 2 && out.stdout[1] == 0 {
-            let units: Vec<u16> = out
-                .stdout
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .copied()
-                .map(u16::from_le_bytes)
-                .collect();
-            String::from_utf16_lossy(&units)
-        } else {
-            String::from_utf8_lossy(&out.stdout).into_owned()
-        };
-        let distros: Vec<String> = text
-            .lines()
-            .map(|l| l.trim().trim_start_matches('\u{feff}'))
-            .filter(|l| !l.is_empty())
-            .map(ToString::to_string)
+        let mut distros: Vec<String> = root
+            .enum_keys()
+            .filter_map(Result::ok)
+            .filter_map(|id| root.open_subkey(id).ok())
+            .filter_map(|key| key.get_value::<String, _>("DistributionName").ok())
+            .filter(|name| !name.trim().is_empty())
             .collect();
+        distros.sort_unstable();
+        distros.dedup();
         (!distros.is_empty(), distros)
     }
 }
