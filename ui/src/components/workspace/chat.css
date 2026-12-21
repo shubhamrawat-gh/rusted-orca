@@ -7,7 +7,9 @@
   font-size: 14px; border: 1px solid var(--border); border-radius: 15px;
   box-shadow: 0 14px 55px #0006; overflow: hidden; outline: none;
 }
-.kc-chat { inset: 40px 3vw 4vh; }
+.kc-chat { position: relative; flex: 1; min-height: 0; z-index: auto; border: 0; box-shadow: none; border-radius: 0; }
+.kc-chat[hidden] { display: none; }
+.kc-footer { flex-wrap: wrap; }
 .kc-picker {
   background: var(--card); width: min(610px, 90vw); max-height: 78vh;
   left: 50%; top: 50%; transform: translate(-50%, -50%);

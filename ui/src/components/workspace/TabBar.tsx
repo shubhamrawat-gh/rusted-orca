@@ -7,7 +7,7 @@ import type { AgentPreset, AgentStatus, ShellOption, TerminalSessionInfo } from 
 import { useAppStore } from '../../store/useAppStore';
 import { RightSidebarToggle } from '../chrome/WindowChrome';
 import { AgentInstallButton, AgentPresetIcon } from '../icons/AgentPresetIcon';
-import { AgentStatusGlyph, ShortcutKeyCombo } from '../icons/KeelIcons';
+import { KeelMark, AgentStatusGlyph, ShortcutKeyCombo } from '../icons/KeelIcons';
 
 function tabStatus(
   tab: WorkspaceTab,
@@ -32,6 +32,14 @@ export function TabBar({
   sessionsById: Map<string, TerminalSessionInfo>;
   zoomedPaneId: string | null;
 }): React.JSX.Element {
+  const chats = useAppStore(s => s.chats);
+  const current = useAppStore(s => s.centerMode === 'chat' ? s.activeChat : null);
+  const workspace = useAppStore(s => s.activeWorktreeId ?? 'default');
+  const openChat = useAppStore(s => s.openChat);
+  const closeChat = useAppStore(s => s.closeChat);
+  React.useEffect(() => {
+    if (current) document.getElementById(current)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [current]);
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const rightSidebarOpen = useAppStore((s) => s.rightSidebarOpen);
   const shells = useAppStore((s) => s.shells);
@@ -158,6 +166,19 @@ export function TabBar({
             );
           })}
 
+          {chats.filter(c => c.workspace === workspace).map(chat => (
+            <div key={chat.id} id={chat.id} data-keel-tab={chat.id}
+              className={cn('group flex min-w-[144px] max-w-[300px] flex-1 basis-[200px] items-center gap-1 border-r border-border px-2 text-xs',
+                current === chat.id ? 'bg-tab-active border-b-2 border-b-tab-active-indicator text-foreground' : 'bg-tab-inactive text-muted-foreground')}>
+              <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch" onClick={() => openChat(chat.id)}
+                aria-pressed={current === chat.id} title={chat.title}>
+                <KeelMark className="size-4" />
+                <span className="truncate font-medium">{chat.title}</span>
+                {chat.running && <span title="Working" className="size-1.5 shrink-0 rounded-full bg-agent-working motion-safe:animate-pulse" />}
+              </button>
+              <button aria-label="Close chat" onClick={() => closeChat(chat.id)} className="cursor-pointer rounded p-1 hover:bg-foreground/10"><X className="size-3" /></button>
+            </div>
+          ))}
           {/* New tab / Launch agent + button */}
           <div className="flex shrink-0 items-center px-1">
             <DropdownMenu.Root

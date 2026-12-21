@@ -15,7 +15,7 @@ import { DropdownMenu } from 'radix-ui';
 import { cn } from '../../lib/cn';
 import type { AgentPreset } from '../../lib/types';
 import { useAppStore } from '../../store/useAppStore';
-import { KeelChat } from './KeelChat';
+import { ChatLauncher } from './KeelChat';
 import { AgentPresetIcon } from '../icons/AgentPresetIcon';
 
 export function AgentToolbar(): React.JSX.Element | null {
@@ -45,7 +45,11 @@ export function AgentToolbar(): React.JSX.Element | null {
     for (const sess of sessions) {
       if (activeWorktreeId && sess.worktree_id !== activeWorktreeId) continue;
       if (sess.agent_preset && sess.agent_status !== 'exited') {
-        map.set(sess.agent_preset, sess.agent_status);
+        const rank = ['needs-input', 'working', 'done', 'idle'];
+        const previous = map.get(sess.agent_preset);
+        if (!previous || rank.indexOf(sess.agent_status) < rank.indexOf(previous)) {
+          map.set(sess.agent_preset, sess.agent_status);
+        }
       }
     }
     return map;
@@ -80,7 +84,7 @@ export function AgentToolbar(): React.JSX.Element | null {
       <span className="launch-caption mr-1 shrink-0 text-[11px] font-medium text-muted-foreground">
         Launch
       </span>
-      <KeelChat key={activeWorktreeId} />
+      <ChatLauncher />
       {visiblePresets.map((preset, index) => {
         const entry = catalogById.get(preset.id);
         const isShell = preset.id === 'shell';

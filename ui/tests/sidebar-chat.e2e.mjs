@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright-core';
+import { preview } from 'vite';
+
+const server = await preview({ preview: { host: '127.0.0.1', port: 4189, strictPort: false } });
+let browser;
+try {
+  browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' });
+  const page = await browser.newPage({ viewport: { width: 1380, height: 740 } });
+  page.setDefaultTimeout(18000);
+  const button = name => page.getByRole('button', { name, exact: true });
+  await page.goto(server.resolvedUrls.local[0]);
+  const sidebar = page.locator('[data-keel-sidebar]');
+  for (const state of ['working', 'done', 'needs-input']) {
+    await sidebar.locator('[data-agent-status="' + state + '"]').first().waitFor();
+  }
+  await page.evaluate(() => document.fonts.ready);
+  if (process.env.KEEL_QA_DIR) await sidebar.screenshot({ path: process.env.KEEL_QA_DIR + '/sidebar.png' });
+  await button('Keel Chat').first().click();
+  const input = page.getByLabel('Message', { exact: true });
+  await input.fill('Keep this draft');
+  await page.locator('[data-keel-tab]').first().click();
+  await page.locator('[data-keel-tab]').last().getByRole('button').first().click();
+  assert.equal(await input.inputValue(), 'Keep this draft');
+  await button('Choose model').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Deep Infra', { exact: true }).waitFor().catch(async error => {
+    console.log((await dialog.innerText()).slice(0, 360));
+    throw error;
+  });
+  const total = await dialog.locator('.kc-option').count();
+  const enabled = await dialog.locator('.kc-option:enabled').count();
+  console.log({ total, enabled });
+  assert.ok(enabled >= 290);
+  if (process.env.KEEL_QA_DIR) await dialog.screenshot({ path: process.env.KEEL_QA_DIR + '/providers.png' });
+  await dialog.getByText('Deep Infra', { exact: true }).click();
+  await dialog.locator('input[type=password]').fill('test-only-key');
+  await dialog.getByRole('button', { name: 'Choose model' }).click();
+  await dialog.locator('.kc-item').first().waitFor();
+  await dialog.locator('.kc-item .kc-option').first().click();
+  await page.route('https://api.deepinfra.com/**', async route => {
+    assert.equal(route.request().headers().authorization, 'Bearer test-only-key');
+    await route.fulfill({ json: { choices: [{ message: { content: 'Local response' } }] } });
+  });
+  await button('Send message').click();
+  await page.getByText('Local response').waitFor();
+  assert.ok(!JSON.stringify(await page.context().storageState()).includes('test-only-key'));
+  await button('Close chat').click();
+  console.log('Sidebar activity, chat tabs, catalog and key-only setup passed');
+} finally {
+  await browser?.close();
+  await server.close();
+}

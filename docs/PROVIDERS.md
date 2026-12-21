@@ -12,7 +12,9 @@ C1 adds the OpenAI-compatible adapter and records its mock and live evidence her
 
 ## Windows desktop chat
 
-Keel Chat uses the same Rust streaming Chat Completions client as `keel run`. The picker lists services with a configured compatible base URL, including Deep Infra, OpenAI, OpenRouter, [Google](https://ai.google.dev/gemini-api/docs/openai) and [Anthropic’s compatibility layer](https://platform.claude.com/docs/en/cli-sdks-libraries/libraries/openai-sdk). Each service determines model access, reasoning options and pricing. An entry in the list does not imply a live request was tested.
+Keel Chat uses the same Rust streaming Chat Completions client as `keel run`. The picker lists services with a configured compatible base URL, including Deep Infra, OpenAI, OpenRouter, [Google](https://ai.google.dev/gemini-api/docs/openai) and Anthropic Messages. Each service determines model access, reasoning options and pricing. An entry in the list does not imply a live request was tested.
+
+Standard providers use preset endpoints. Cloud services that require resource identifiers prompt for those details. Entries marked Vendor setup require a vendor-specific integration. The browser preview reads the embedded catalog, holds keys in memory only, and requires the provider to allow browser requests. Windows uses the Rust transport and OS credential store.
 
 Custom providers must support streaming `POST /chat/completions` with bearer authentication or a local server without a key. Use HTTPS for remote endpoints. HTTP is restricted to loopback. Model discovery uses `GET /models` for custom providers. Reasoning effort is optional and defaults to the provider's settings.
 

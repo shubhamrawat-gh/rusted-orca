@@ -64,10 +64,11 @@ impl Models {
         if let Some(provider) = &self.check {
             let connection = Catalog::open()?.connection(provider, self.base_url.as_deref())?;
             let key = connection.key()?;
-            let adapter = ChatCompletions::new(
+            let adapter = ChatCompletions::with_protocol(
                 connection.endpoint,
                 key.as_deref().map(String::as_str),
                 connection.include_usage,
+                connection.messages_api,
             )?;
             adapter.check().await?;
             if json {
@@ -214,7 +215,12 @@ impl Run {
         let connection = catalog.connection(provider, self.base_url.as_deref())?;
         let key = connection.key()?;
         let secret = key.as_deref().map(String::as_str);
-        let client = ChatCompletions::new(connection.endpoint, secret, connection.include_usage)?;
+        let client = ChatCompletions::with_protocol(
+            connection.endpoint,
+            secret,
+            connection.include_usage,
+            connection.messages_api,
+        )?;
         let price = catalog
             .models(provider)
             .ok()

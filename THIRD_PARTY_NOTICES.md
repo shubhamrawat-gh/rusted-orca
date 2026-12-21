@@ -37,7 +37,13 @@ SOFTWARE.
 
 ---
 
+## Google Antigravity
+
+The full-color Antigravity icon is from [Google Antigravity press assets](https://antigravity.google/press/) and identifies the Google CLI. The mark belongs to Google.
+
 ## OpenCode
+
+The provider icons come from [OpenCode](https://github.com/anomalyco/opencode/tree/2d50bdddc21a9e106e06a875cad1ee729014276c/packages/ui/src/assets/icons/provider). Provider trademarks belong to their respective owners.
 
 Keel uses [OpenCode’s model search](https://github.com/anomalyco/opencode/blob/2d50bdddc21a9e106e06a875cad1ee729014276c/packages/app/src/providers/models/search.ts) in `ui/src/lib/modelSearch.ts`. Copyright (c) 2025 opencode. Distributed under the [MIT license](LICENSE-OPENCODE-MIT).
 

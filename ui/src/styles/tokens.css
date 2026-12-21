@@ -190,7 +190,7 @@
   --activity-bell-dot: hsl(215 40% 62%);
 
   /* Recessed workspace rails with a quieter contrast step into the editor. */
-  --worktree-sidebar: #101011;
+  --worktree-sidebar: #131417;
   --worktree-sidebar-foreground: #f4f4f5;
   --worktree-sidebar-accent: #212123;
   --worktree-sidebar-accent-foreground: #ffffff;

@@ -53,19 +53,28 @@ fn service(id: String, name: String, connection: &Connection) -> Service {
 pub async fn chat_catalog() -> Result<Vec<Service>, String> {
     tokio::task::spawn_blocking(|| {
         let catalog = Catalog::open().map_err(|e| e.to_string())?;
-        let mut names: HashMap<_, _> = catalog
-            .providers()
-            .map_err(|e| e.to_string())?
-            .into_iter()
-            .map(|p| (p.id, p.name))
-            .collect();
-        Ok(catalog
+        let mut routes: HashMap<_, _> = catalog
             .connections()
             .map_err(|e| e.to_string())?
             .into_iter()
-            .map(|(id, connection)| {
-                let name = names.remove(&id).unwrap_or_else(|| id.clone());
-                service(id, name, &connection)
+            .collect();
+        Ok(catalog
+            .providers()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|p| {
+                if let Some(connection) = routes.remove(&p.id) {
+                    service(p.id, p.name, &connection)
+                } else {
+                    // Cloud accounts and vendor sign-in cannot be reduced to one API key.
+                    Service {
+                        id: p.id,
+                        name: p.name,
+                        url: String::new(),
+                        saved: false,
+                        ready: false,
+                    }
+                }
             })
             .collect())
     })
@@ -100,6 +109,7 @@ pub async fn chat_models(target: Target) -> Result<Vec<Choice>, String> {
                     .collect()
             });
     }
+    let messages_api = target.connection()?.messages_api;
     let models = Catalog::open()
         .and_then(|c| c.models(&target.id))
         .map_err(|e| e.to_string())?;
@@ -114,7 +124,7 @@ pub async fn chat_models(target: Target) -> Result<Vec<Choice>, String> {
             id,
             name: m.name,
             context: m.limit.context,
-            reasoning: m.reasoning,
+            reasoning: m.reasoning && !messages_api,
         })
         .collect())
 }
@@ -146,10 +156,11 @@ fn client(target: &Target) -> Result<(ChatCompletions, Option<keel_auth::Secret>
     let secret = connection
         .key()
         .map_err(|_| "Connect this provider with an API key first.".to_string())?;
-    let client = ChatCompletions::new(
+    let client = ChatCompletions::with_protocol(
         connection.endpoint,
         secret.as_ref().map(|k| k.as_str()),
         connection.include_usage,
+        connection.messages_api,
     )
     .map_err(|e| e.to_string())?;
     Ok((client, secret))

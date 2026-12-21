@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { Orbit } from 'lucide-react'
+import antigravity from '../../../../ui/src/assets/agent-icons/antigravity.svg'
 import { cn } from '../../lib/utils'
 
 export type AgentLogoId =
@@ -95,7 +95,7 @@ function LogoGlyph({
       )
 
     case 'antigravity':
-      return <Orbit aria-hidden="true" size={size} color={onTile ? '#2976dc' : '#6da8ff'} />
+      return <img alt="" src={antigravity} width={size} height={size} />
 
     case 'cursor':
       return (

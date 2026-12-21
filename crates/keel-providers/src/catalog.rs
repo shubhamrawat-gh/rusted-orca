@@ -263,6 +263,8 @@ impl Catalog {
             account,
             vars,
             include_usage,
+            messages_api: official_endpoint
+                && provider.and_then(|p| p.npm.as_deref()) == Some("@ai-sdk/anthropic"),
         })
     }
 
@@ -281,28 +283,26 @@ impl Catalog {
     }
 }
 
+#[derive(Deserialize)]
+struct Routes {
+    urls: BTreeMap<String, String>,
+    adapters: Vec<String>,
+}
+
 fn compatible_url(provider: &Provider) -> Option<&str> {
-    match provider.id.as_str() {
-        "openai" => Some("https://api.openai.com/v1"),
-        "anthropic" => Some("https://api.anthropic.com/v1"),
-        "google" => Some("https://generativelanguage.googleapis.com/v1beta/openai"),
-        "deepseek" => Some("https://api.deepseek.com/v1"),
-        "openrouter" => Some("https://openrouter.ai/api/v1"),
-        "groq" => Some("https://api.groq.com/openai/v1"),
-        "mistral" => Some("https://api.mistral.ai/v1"),
-        "cerebras" => Some("https://api.cerebras.ai/v1"),
-        "deepinfra" => Some("https://api.deepinfra.com/v1/openai"),
-        "togetherai" => Some("https://api.together.xyz/v1"),
-        "xai" => Some("https://api.x.ai/v1"),
-        _ if matches!(
-            provider.npm.as_deref(),
-            Some("@ai-sdk/openai-compatible" | "@openrouter/ai-sdk-provider")
-        ) =>
-        {
-            provider.api.as_deref()
-        }
-        _ => None,
+    static ROUTES: std::sync::LazyLock<Routes> = std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!("../routes.json")).expect("bundled provider routes")
+    });
+    if let Some(url) = ROUTES.urls.get(&provider.id) {
+        return Some(url);
     }
+    if !ROUTES.adapters.contains(provider.npm.as_ref()?) {
+        return None;
+    }
+    provider
+        .api
+        .as_deref()
+        .filter(|url| !url.contains(['{', '}', '$']))
 }
 
 pub struct Connection {
@@ -310,6 +310,7 @@ pub struct Connection {
     pub account: String,
     vars: BTreeSet<String>,
     pub include_usage: bool,
+    pub messages_api: bool,
 }
 
 impl Connection {

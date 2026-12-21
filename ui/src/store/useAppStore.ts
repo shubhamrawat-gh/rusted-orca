@@ -70,7 +70,7 @@ export interface SessionLaunchMeta {
   shellId?: string | null;
 }
 
-export type CenterMode = 'terminals' | 'editor' | 'diff';
+export type CenterMode = 'terminals' | 'editor' | 'diff' | 'chat';
 export type InspectorTab = 'git' | 'files';
 
 export interface FanOutWorkspaceView {
@@ -192,7 +192,7 @@ function loadUiPrefs(): PersistedUiPrefs {
       const p = JSON.parse(raw) as Partial<PersistedUiPrefs>;
       return {
         sidebarOpen: p.sidebarOpen ?? true,
-        sidebarWidth: Math.min(500, Math.max(220, p.sidebarWidth ?? 240)),
+        sidebarWidth: Math.min(500, Math.max(220, p.sidebarWidth ?? 270)),
         rightSidebarOpen: p.rightSidebarOpen ?? true,
         rightSidebarWidth: Math.min(640, Math.max(220, p.rightSidebarWidth ?? 340)),
         inspectorTab: p.inspectorTab === 'files' ? 'files' : 'git'
@@ -203,7 +203,7 @@ function loadUiPrefs(): PersistedUiPrefs {
   }
   return {
     sidebarOpen: true,
-    sidebarWidth: 240,
+    sidebarWidth: 270,
     rightSidebarOpen: true,
     rightSidebarWidth: 340,
     inspectorTab: 'git'
@@ -288,6 +288,10 @@ export interface AppState {
   activeView: 'terminal' | 'settings';
   settingsActiveSection: string;
   centerMode: CenterMode;
+  chats: { id: string; workspace: string; title: string; running: boolean }[];
+  activeChat: string | null;
+  openChat: (id?: string) => void;
+  closeChat: (id: string) => void;
   sidebarOpen: boolean;
   sidebarWidth: number;
   rightSidebarOpen: boolean;
@@ -500,6 +504,23 @@ export const useAppStore = create<AppState>((set, get) => {
     activeView: 'terminal',
     settingsActiveSection: 'appearance',
     centerMode: 'terminals',
+    chats: [],
+    activeChat: null,
+    openChat: (id) => {
+      const workspace = get().activeWorktreeId ?? 'default';
+      const chat = { id: crypto.randomUUID(), workspace, title: 'Keel Chat', running: false };
+      set(s => ({
+        chats: id ? s.chats : [...s.chats, chat],
+        activeChat: id ?? chat.id, centerMode: 'chat', showFanOutActive: false
+      }));
+    },
+    closeChat: (id) => set(s => {
+      const chats = s.chats.filter(c => c.id !== id);
+      if (s.activeChat !== id) return { chats };
+      const next = chats.filter(c => c.workspace === (s.activeWorktreeId ?? 'default')).at(-1);
+      return { chats, activeChat: next?.id ?? null,
+        centerMode: !next && s.centerMode === 'chat' ? 'terminals' : s.centerMode };
+    }),
     sidebarOpen: initialPrefs.sidebarOpen,
     sidebarWidth: initialPrefs.sidebarWidth,
     rightSidebarOpen: initialPrefs.rightSidebarOpen,

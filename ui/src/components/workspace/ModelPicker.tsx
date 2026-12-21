@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
-import { invoke } from '@tauri-apps/api/core';
+import { chatCommand, desktopChat } from '../../engine/chat';
 import { ArrowLeft, Check, ChevronRight, KeyRound, Plus, Search, Star, X } from 'lucide-react';
 import { Dialog } from 'radix-ui';
 import { matchesModelSearch } from '../../lib/modelSearch';
+import routes from '../../../../crates/keel-providers/routes.json';
+const templates: Record<string, string> = routes.templates;
+const icons = import.meta.glob('../../assets/providers/*.svg', { eager: true, import: 'default' }) as Record<string, string>;
 
-type Service = { id: string; url: string; name: string; ready: boolean; saved: boolean };
-type Model = { id: string; name: string; context: number; reasoning: boolean };
+
+export type Service = { id: string; url: string; name: string; ready: boolean; saved: boolean };
+export type Model = { id: string; name: string; context: number; reasoning: boolean };
 export type Selection = { service: Service; model: Model };
 
 export function recall<T>(key: string, fallback: T): T {
@@ -34,6 +38,8 @@ export function ModelPicker({ selected, providers, choose, close }: {
   const [services, setServices] = useState<Service[]>([]);
   const [target, setTarget] = useState<Service | null>(providers ? null : selected?.service ?? null);
   const [edit, setEdit] = useState(false);
+  const [resource, setResource] = useState('');
+  const template = target && !target.url ? templates[target.id] : undefined;
   const [key, setKey] = useState('');
   const [query, setQuery] = useState('');
   const [models, setModels] = useState<Model[]>([]);
@@ -41,7 +47,7 @@ export function ModelPicker({ selected, providers, choose, close }: {
   const [recent, setRecent] = useState<Selection[]>(() => recall('recent', []));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let alive = true;
@@ -49,12 +55,13 @@ export function ModelPicker({ selected, providers, choose, close }: {
     setLoading(true);
     if (edit) { setLoading(false); return; }
     const load = target
-      ? invoke<Model[]>('chat_models', { target }).then(items => {
+      ? chatCommand<Model[]>('chat_models', { target }).then(items => {
           if (alive) setModels(items.sort((a, b) => a.name.localeCompare(b.name)));
         })
-      : invoke<Service[]>('chat_catalog').then(items => {
-          const saved = recall<Service[]>('custom', []);
-          const rank = (s: Service) => s.ready ? -2 : popular.includes(s.id) ? -1 : 0;
+      : chatCommand<Service[]>('chat_catalog').then(items => {
+          const saved = recall<Service[]>('custom', []).map(s =>
+            desktopChat() ? s : { ...s, ready: false, saved: false });
+          const rank = (s: Service) => s.ready ? -2 : !s.url ? 1 : popular.includes(s.id) ? -1 : 0;
           if (alive) setServices([...saved, ...items].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)));
         });
     load.catch(e => { if (alive) setError(String(e)); }).finally(() => { if (alive) setLoading(false); });
@@ -62,6 +69,7 @@ export function ModelPicker({ selected, providers, choose, close }: {
   }, [target, edit]);
 
   function view(next: Service | null, credentials = false) {
+    setResource('');
     setTarget(next);
     setEdit(credentials);
     setKey('');
@@ -75,11 +83,11 @@ export function ModelPicker({ selected, providers, choose, close }: {
     setBusy(true);
     setError('');
     try {
-      const updated = await invoke<Service>('chat_credentials', {
-        target: { id: target.id, url: target.url.trim() }, name: target.name.trim(),
+      const updated = await chatCommand<Service>('chat_credentials', {
+        target: { id: target.id, url: template ? template.replace(/\{[^}]+\}/, resource.trim()) : target.url.trim() }, name: target.name.trim(),
         key: forget ? null : key.trim() || null, forget
       });
-      if (updated.id === custom.id && (forget || updated.ready)) {
+      if ((updated.id === custom.id || templates[updated.id]) && (forget || updated.ready)) {
         const others = recall<Service[]>('custom', []).filter(s => !same(s, updated));
         remember('custom', forget ? others : [updated, ...others]);
       }
@@ -135,11 +143,14 @@ export function ModelPicker({ selected, providers, choose, close }: {
             <label>OpenAI-compatible base URL<input required type="url" placeholder="http://localhost:11434/v1"
               value={target.url} onChange={e => setTarget({ ...target, url: e.target.value })} /></label>
           </>}
-          {(target.id !== custom.id || target.ready) && <p className="break-all">{target.url}</p>}
+          {template && <label>{template.match(/\{([^}]+)\}/)?.[1]}
+            <input required pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" value={resource} onChange={e => setResource(e.target.value)} />
+          </label>}
+          {(target.id !== custom.id || target.ready) && <p className="break-all">{template?.replace(/\{[^}]+\}/, resource || '...') ?? target.url}</p>}
           <label>API key<input type="password" autoComplete="off" value={key}
-            placeholder={target.saved ? 'Replace saved key' : 'Optional for local servers'}
+            required={!target.ready && target.id !== custom.id} placeholder={target.saved ? 'Replace saved key' : target.id === custom.id ? 'Optional for local servers' : 'Paste your API key'}
             onChange={e => setKey(e.target.value)} /></label>
-          <p>Keys stay in Windows Credential Manager and are shared with the Keel CLI.</p>
+          <p>{desktopChat() ? 'Keys stay in Windows Credential Manager and are shared with the Keel CLI.' : 'Browser preview keeps your key in memory until you reload the page.'}</p>
           <div className="flex gap-2">
             {(target.saved || (target.id === custom.id && target.ready)) &&
               <button disabled={busy} type="button" onClick={() => {
@@ -153,16 +164,15 @@ export function ModelPicker({ selected, providers, choose, close }: {
               placeholder={target ? 'Search models or enter a model ID' : 'Search providers'} />
           </label>
           <div className="kc-options">
-            {!loading && !target && !services.some(s => matchesModelSearch(query, [s.name, s.id])) &&
-              <p>No matching providers. Add an OpenAI-compatible endpoint above.</p>}
+            {!loading && !error && !target && !services.some(s => matchesModelSearch(query, [s.name, s.id])) &&
+              <p>No matching providers. Add an OpenAI-compatible endpoint below.</p>}
             {loading && <p>Loading…</p>}
             {!target && <>
-              <button className="kc-option" onClick={() => view(custom, true)}><Plus /> Add custom provider</button>
               {services.filter(s => matchesModelSearch(query, [s.name, s.id])).map(s =>
-                <button className="kc-option" key={s.id + s.url} title={s.url} onClick={() => view(s, !s.ready)}>
-                  <span className="kc-initial">{s.name.slice(0, 1)}</span>
+                <button className="kc-option" key={s.id + s.url} disabled={!s.url && !templates[s.id]} title={s.url || templates[s.id] || "Requires vendor login or account-specific configuration"} onClick={() => view(s, !s.ready)}>
+                  <ProviderIcon service={s} />
                   <span className="truncate">{s.name}</span>
-                  {s.ready ? <Check className="ml-auto text-emerald-400" /> : <ChevronRight className="ml-auto opacity-50" />}
+                  {!s.url ? <small className="ml-auto">{templates[s.id] ? 'Account details' : 'Vendor setup'}</small> : s.ready ? <Check className="ml-auto text-emerald-400" /> : <ChevronRight className="ml-auto opacity-50" />}
                 </button>)}
             </>}
             {target && groups.map(([heading, items]) => items.length > 0 && <section key={heading}>
@@ -190,8 +200,15 @@ export function ModelPicker({ selected, providers, choose, close }: {
             {target && !loading && !manual && !rows.length && <p>Type a model ID above to use it directly.</p>}
           </div>
         </>}
+        {!target && <button className="mx-2 mb-2 shrink-0 border-t border-border" onClick={() => view(custom, true)}><Plus /> Add custom provider</button>}
         {error && <div className="kc-error" role="alert">{error}</div>}
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
+}
+
+function ProviderIcon({ service }: { service: Service }) {
+  const src = icons['../../assets/providers/' + service.id + '.svg'];
+  return src ? <img alt="" src={src} className="size-5 shrink-0 dark:brightness-0 dark:invert" /> :
+    <span className="kc-initial">{service.name.slice(0, 1)}</span>;
 }

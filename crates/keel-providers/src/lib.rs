@@ -190,17 +190,31 @@ struct ChatDelta {
 pub struct ChatCompletions {
     client: Client,
     endpoint: Endpoint,
+    messages_api: bool,
     authorization: Option<HeaderValue>,
     include_usage: bool,
 }
 
 impl ChatCompletions {
     pub fn new(endpoint: Endpoint, key: Option<&str>, include_usage: bool) -> Result<Self, Error> {
+        Self::with_protocol(endpoint, key, include_usage, false)
+    }
+
+    pub fn with_protocol(
+        endpoint: Endpoint,
+        key: Option<&str>,
+        include_usage: bool,
+        messages_api: bool,
+    ) -> Result<Self, Error> {
         let client = http_client(endpoint.is_local())?;
         let authorization = key
             .map(|secret| {
-                let mut header = HeaderValue::from_str(&format!("Bearer {secret}"))
-                    .map_err(|_| Error::Client)?;
+                let mut header = HeaderValue::from_str(&if messages_api {
+                    secret.to_owned()
+                } else {
+                    format!("Bearer {secret}")
+                })
+                .map_err(|_| Error::Client)?;
                 header.set_sensitive(true);
                 Ok::<_, Error>(header)
             })
@@ -209,6 +223,7 @@ impl ChatCompletions {
             client,
             endpoint,
             authorization,
+            messages_api,
             include_usage,
         })
     }
@@ -217,7 +232,13 @@ impl ChatCompletions {
         for attempt in 0..ATTEMPTS {
             let mut builder = request();
             if let Some(key) = &self.authorization {
-                builder = builder.header(AUTHORIZATION, key.clone());
+                builder = if self.messages_api {
+                    builder
+                        .header("x-api-key", key.clone())
+                        .header("anthropic-version", "2023-06-01")
+                } else {
+                    builder.header(AUTHORIZATION, key.clone())
+                };
             }
             let retry = attempt + 1 < ATTEMPTS;
             let delay = match builder.send().await {
@@ -305,7 +326,19 @@ impl ChatCompletions {
                 include_usage: true,
             }),
         };
-        let endpoint = self.endpoint.route(&["chat", "completions"])?;
+        let (endpoint, body) = if self.messages_api {
+            (
+                self.endpoint.route(&["messages"])?,
+                serde_json::json!({
+                    "model": model, "messages": messages, "stream": true, "max_tokens": max_tokens.unwrap_or(4096)
+                }),
+            )
+        } else {
+            (
+                self.endpoint.route(&["chat", "completions"])?,
+                serde_json::to_value(body).map_err(|_| Error::Protocol)?,
+            )
+        };
         let mut response = self
             .send(|| {
                 self.client
@@ -326,7 +359,13 @@ impl ChatCompletions {
         let mut decoder = sse::Decoder::default();
         let mut finished = false;
         while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
-            if decoder.push(&chunk, |event| process(event, &mut finished, &mut emit))? {
+            if decoder.push(&chunk, |event| {
+                if self.messages_api {
+                    messages_event(event, &mut finished, &mut emit)
+                } else {
+                    process(event, &mut finished, &mut emit)
+                }
+            })? {
                 return if finished {
                     Ok(())
                 } else {
@@ -374,6 +413,28 @@ pub fn http_client(local: bool) -> Result<Client, Error> {
         builder = builder.tls_certs_merge(certs);
     }
     builder.build().map_err(|_| Error::Client)
+}
+
+fn messages_event(
+    event: &[u8],
+    finished: &mut bool,
+    emit: &mut impl FnMut(Delta) -> Result<(), Error>,
+) -> Result<bool, Error> {
+    let value: serde_json::Value = serde_json::from_slice(event).map_err(|_| Error::Protocol)?;
+    match value["type"].as_str() {
+        Some("error") => return Err(Error::Remote),
+        Some("content_block_delta") => {
+            if let Some(text) = value["delta"]["text"].as_str() {
+                emit(Delta::Text(text.to_owned()))?;
+            }
+        }
+        Some("message_stop") => {
+            *finished = true;
+            return Ok(true);
+        }
+        _ => {}
+    }
+    Ok(false)
 }
 
 fn process(

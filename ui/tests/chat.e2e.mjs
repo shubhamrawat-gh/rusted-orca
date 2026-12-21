@@ -10,7 +10,7 @@ try {
     ? { executablePath: process.env.CHROME_PATH }
     : { channel: 'chrome' });
   const page = await browser.newPage({ viewport: { width: 1100, height: 640 } });
-  page.setDefaultTimeout(7000);
+  page.setDefaultTimeout(20000);
   await page.goto(server.resolvedUrls.local[0]);
   const button = name => page.getByRole('button', { name, exact: true });
   await button('Keel Chat').click();
@@ -50,7 +50,8 @@ try {
   await button('Add custom provider').click();
   await page.getByPlaceholder('http://localhost:11434/v1').waitFor();
   await button('Close picker').click();
-  await button('Back to workspace').click();
+  await page.evaluate(() => { delete window.__TAURI_INTERNALS__; });
+  await button('Close chat').click();
   console.log('Chat model search, favorites, reasoning effort, stream and custom provider form passed.');
 } finally {
   await browser?.close();

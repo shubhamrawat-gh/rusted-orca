@@ -267,6 +267,37 @@ body,
   opacity: 0.4;
 }
 
+[data-keel-sidebar] .titlebar-left {
+  height: 50px;
+  padding-left: 3px;
+  box-shadow: inset 0 -1px var(--worktree-sidebar-section-divider);
+}
+[data-keel-sidebar] .titlebar-left img { width: 27px; height: 27px; margin-right: 10px; }
+[data-keel-sidebar] .sidebar-toggle { color: var(--worktree-sidebar-foreground); }
+[data-keel-sidebar] .sidebar-toggle svg { width: 21px; height: 21px; }
+[data-keel-sidebar] .sidebar-toggle-compact svg { width: 17px; height: 17px; }
+.branch-row::before, .branch-row::after {
+  content: '';
+  position: absolute;
+  left: 20px;
+  background: var(--worktree-sidebar-section-divider);
+}
+.branch-row::before { top: -3px; height: 52px; width: 1px; }
+.branch-row[data-last]::before { height: 46px; }
+.branch-row::after { width: 11px; height: 1px; top: 18px; }
+[data-worktree-card-active]::before {
+  content: '';
+  position: absolute;
+  inset: 2px auto 2px 0;
+  width: 2px;
+  background: #ffb523;
+  border-radius: 2px;
+}
+[data-activity=working] > span:first-child svg { width: 17px; height: 17px; }
+@media (prefers-reduced-motion: reduce) {
+  [data-keel-sidebar] .animate-pulse { animation: none; }
+}
+
 /* Worktree cards hover & active surfaces */
 .worktree-sidebar-card-hover:hover {
   background: color-mix(in srgb, var(--worktree-sidebar-foreground) 4.5%, transparent);
@@ -280,8 +311,7 @@ body,
   background: color-mix(in srgb, var(--worktree-sidebar-foreground) 7.5%, transparent);
 }
 .dark [data-worktree-card-surface][data-worktree-card-active='primary'] {
-  border-color: rgb(255 255 255 / 0.1);
-  background: #141416;
+  background: #2d313a;
 }
 
 /* Editor / Diff Header */

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Orbit, Download, TerminalSquare } from 'lucide-react';
+import antigravity from "../../assets/agent-icons/antigravity.svg";
+import { Download, TerminalSquare } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import cursorIconUrl from '../../assets/agent-icons/cursor.png';
 
@@ -186,7 +187,8 @@ export function AgentPresetIcon({
     return <OpenAIIcon size={size} className={className} />;
   }
   if (kind === 'antigravity') {
-    return <Orbit aria-hidden size={size} className={cn(!monochrome && 'text-sky-400', className)} />;
+    return <img src={antigravity} alt="" draggable={false} width={size} height={size}
+      className={cn('scale-125 shrink-0', monochrome && 'grayscale', className)} />;
   }
   if (kind === 'cursor') {
     return (

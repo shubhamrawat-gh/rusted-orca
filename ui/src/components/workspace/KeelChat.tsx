@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Channel, invoke } from '@tauri-apps/api/core';
-import { ArrowUp, ChevronDown, Folder, MessageSquarePlus, Plus, Square, X } from 'lucide-react';
-import { Dialog } from 'radix-ui';
+import { chatCommand, streamChat, desktopChat } from '../../engine/chat';
+import { ArrowUp, ChevronDown, Folder, MessageSquarePlus, Plus, Square } from 'lucide-react';
 import logo from '../../assets/keel-logo.png';
 import { useAppStore } from '../../store/useAppStore';
 import { ModelPicker, recall, remember, type Selection } from './ModelPicker';
@@ -9,11 +8,18 @@ import './chat.css';
 
 type Message = { role: 'user' | 'assistant'; content: string; label: string };
 
-export function KeelChat() {
-  const workspace = useAppStore(s => s.worktrees.find(w => w.id === s.activeWorktreeId));
-  const [open, setOpen] = useState(false);
+export function ChatLauncher() {
+  const launch = useAppStore(s => s.openChat);
+  return <button onClick={() => launch()} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-orange-500/25 bg-orange-500/10 px-2 text-[11.5px] font-medium hover:bg-orange-500/20">
+    <MessageSquarePlus className="size-3.5 text-orange-500" /> Keel Chat
+  </button>;
+}
+
+export function KeelChat({ id: chatId, workspaceId, open }: { id: string; workspaceId: string; open: boolean }) {
+  const workspace = useAppStore(s => s.worktrees.find(w => w.id === workspaceId));
+
   const [picker, setPicker] = useState<'providers' | 'models' | null>(null);
-  const [choice, setChoice] = useState<Selection | null>(() => recall('selected', null));
+  const [choice, setChoice] = useState<Selection | null>(() => desktopChat() ? recall('selected', null) : null);
   const [effort, setEffort] = useState('');
   const [draft, setDraft] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
@@ -25,7 +31,7 @@ export function KeelChat() {
   const input = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => () => {
-    if (request.current) void invoke('chat_stop', { id: request.current });
+    if (request.current) void chatCommand('chat_stop', { id: request.current });
   }, []);
   useEffect(() => {
     const div = viewport.current;
@@ -34,6 +40,13 @@ export function KeelChat() {
   useEffect(() => {
     if (open && !picker && !running) input.current?.focus();
   }, [open, picker, running]);
+
+  const title = messages[0]?.content.slice(0, 42) || 'Keel Chat';
+  useEffect(() => {
+    useAppStore.setState(s => ({
+      chats: s.chats.map(c => c.id === chatId ? { ...c, title, running } : c)
+    }));
+  }, [chatId, title, running]);
 
   function select(item: Selection | null) {
     if (choice && messages.length && item?.service.url !== choice.service.url) {
@@ -58,19 +71,16 @@ export function KeelChat() {
     setError('');
     setRunning(true);
     let response = '';
-    const output = new Channel<string>();
-    output.onmessage = chunk => {
+    const receive = (chunk: string) => {
       if (request.current !== id) return;
       response += chunk;
       setAnswer(response);
     };
     try {
-      await invoke('chat_send', {
-        request: {
+      await streamChat({
           id, target: choice.service, model: choice.model.id, effort: effort || null,
           messages: list.map(({ role, content }) => ({ role, content }))
-        }, output
-      });
+      }, receive);
       if (response) setMessages([...list, { role: 'assistant', label: choice.model.name, content: response }]);
       else { setMessages(messages); setDraft(prompt); }
     } catch (e) {
@@ -84,21 +94,7 @@ export function KeelChat() {
     }
   }
 
-  return <Dialog.Root open={open} onOpenChange={value => { setOpen(value); if (!value) setPicker(null); }}>
-    <Dialog.Trigger className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-orange-500/25 bg-orange-500/10 px-2 text-[11.5px] font-medium text-foreground hover:bg-orange-500/20">
-      <MessageSquarePlus className="size-3.5 text-orange-500" /> Keel Chat
-    </Dialog.Trigger>
-    <Dialog.Portal>
-      <Dialog.Overlay className="kc-shade" />
-      <Dialog.Content className="kc-chat" aria-describedby={undefined} onKeyDown={e => e.stopPropagation()}>
-        <div className="kc-bar">
-          <img src={logo} alt="" className="size-5" />
-          <Dialog.Title className="flex-1 font-semibold">Keel Chat</Dialog.Title>
-          <button disabled={running} onClick={() => { setMessages([]); setError(''); setDraft(''); input.current?.focus(); }}>
-            <MessageSquarePlus /> New chat
-          </button>
-          <Dialog.Close aria-label="Back to workspace"><X /></Dialog.Close>
-        </div>
+  return <section className="kc-chat" aria-label="Keel Chat" hidden={!open}>
         <div className={'kc-main' + (messages.length ? '' : ' kc-empty')}>
           {!messages.length ? <div className="kc-brand"><img alt="" src={logo} />Keel</div> :
             <div ref={viewport} className="kc-thread">
@@ -131,7 +127,7 @@ export function KeelChat() {
                   <option value="">Default</option><option value="low">Low</option>
                   <option value="medium">Medium</option><option value="high">High</option>
                 </select>}
-                {running ? <button className="kc-cta ml-auto" aria-label="Stop reply" onClick={() => void invoke('chat_stop', { id: request.current })}>
+                {running ? <button className="kc-cta ml-auto" aria-label="Stop reply" onClick={() => void chatCommand('chat_stop', { id: request.current })}>
                   <Square fill="currentColor" />
                 </button> : <button className="kc-cta ml-auto" aria-label="Send message" disabled={!draft.trim()} onClick={() => void send()}>
                   <ArrowUp />
@@ -143,8 +139,6 @@ export function KeelChat() {
             </div>
           </div>
         </div>
-        {picker && <ModelPicker selected={choice} providers={picker === 'providers'} choose={select} close={() => setPicker(null)} />}
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+        {open && picker && <ModelPicker selected={choice} providers={picker === 'providers'} choose={select} close={() => setPicker(null)} />}
+  </section>;
 }

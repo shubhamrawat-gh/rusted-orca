@@ -7,6 +7,7 @@ import { subscribeEngineEvents, useAppStore } from './store/useAppStore';
 import { RightSidebarToggle, TitlebarLeftControls, WindowControls } from './components/chrome/WindowChrome';
 import { WorktreeSidebar } from './components/sidebar/WorktreeSidebar';
 import { TabBar } from './components/workspace/TabBar';
+import { KeelChat } from './components/workspace/KeelChat';
 import { AgentToolbar } from './components/workspace/AgentToolbar';
 import { SplitTree } from './components/workspace/SplitTree';
 import { TerminalDiagnosticsModal } from './components/modals/TerminalDiagnosticsModal';
@@ -39,6 +40,8 @@ export function App(): React.JSX.Element {
   const activeWorktreeId = useAppStore((s) => s.activeWorktreeId);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const activeView = useAppStore((s) => s.activeView);
+  const chats = useAppStore(s => s.chats);
+  const activeChat = useAppStore(s => s.activeChat);
   const centerMode = useAppStore((s) => s.centerMode);
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const rightSidebarOpen = useAppStore((s) => s.rightSidebarOpen);
@@ -182,10 +185,13 @@ export function App(): React.JSX.Element {
 
       const wtKey = state.activeWorktreeId ?? 'default';
       const layout = state.layoutsByWorktree[wtKey];
-      const tab = layout?.tabs.find((t) => t.id === layout.activeTabId) ?? layout?.tabs[0];
+      const tab = state.centerMode === "chat" ? undefined : layout?.tabs.find((t) => t.id === layout.activeTabId) ?? layout?.tabs[0];
 
       if (matchesShortcut(ev, kb.close_pane) || matchesShortcut(ev, 'Mod+W')) {
-        if (tab) {
+        if (state.centerMode === 'chat' && state.activeChat) {
+          ev.preventDefault();
+          state.closeChat(state.activeChat);
+        } else if (tab) {
           ev.preventDefault();
           void state.closeTargetPane(tab.focusedPaneId);
         }
@@ -335,8 +341,8 @@ export function App(): React.JSX.Element {
           >
             <LazySettingsView />
           </Suspense>
-        ) : (
-          <>
+        ) : null}
+          <div className={activeView === 'settings' ? 'hidden' : 'contents'}>
             <WorktreeSidebar />
 
             {/* Center workspace */}
@@ -380,11 +386,15 @@ export function App(): React.JSX.Element {
                 <>
                   <TabBar
                     tabs={activeLayout.tabs}
-                    activeTabId={activeTab?.id ?? null}
+                    activeTabId={centerMode === 'chat' ? null : activeTab?.id ?? null}
                     sessionsById={sessionsById}
                     zoomedPaneId={activeLayout.zoomedPaneId}
                   />
                   <AgentToolbar />
+                  {chats.map(chat => (
+                    <KeelChat key={chat.id} id={chat.id} workspaceId={chat.workspace}
+                      open={activeView !== 'settings' && centerMode === 'chat' && activeChat === chat.id && chat.workspace === wtKey && !showFanOutActive} />
+                  ))}
 
                   {showFanOutActive && fanOutView && effectiveFanOutNode ? (
                     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -419,7 +429,7 @@ export function App(): React.JSX.Element {
                         />
                       </div>
                     </div>
-                  ) : centerMode === 'editor' && activeFileDoc ? (
+                  ) : centerMode === 'chat' ? null : centerMode === 'editor' && activeFileDoc ? (
                     <Suspense
                       fallback={
                         <div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
@@ -485,8 +495,7 @@ export function App(): React.JSX.Element {
             </main>
 
             <RightSidebar />
-          </>
-        )}
+          </div>
       </div>
 
       <StatusBar />
