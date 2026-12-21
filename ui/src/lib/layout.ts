@@ -21,6 +21,7 @@ export type SplitNode =
 export interface WorkspaceTab {
   id: string;
   title: string;
+  customTitle?: boolean;
   root: SplitNode;
   focusedPaneId: string;
 }
@@ -256,6 +257,7 @@ export function reconcileLayoutWithSessions(
       tabs.push({
         id: rawTab.id || nextLayoutId('tab'),
         title: rawTab.title || liveMap.get(leaves[0].sessionId)?.title || 'Shell',
+        customTitle: rawTab.customTitle,
         root: pruned,
         focusedPaneId: focusedStillExists ? rawTab.focusedPaneId : leaves[0].paneId
       });

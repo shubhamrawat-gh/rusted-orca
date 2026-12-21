@@ -504,6 +504,9 @@ impl PtyManager {
         let mut cmd = CommandBuilder::new(&spec.spawn_program);
         cmd.args(&spec.spawn_args);
         cmd.cwd(&cfg.cwd);
+        // A GUI started by a non-interactive host can inherit NO_COLOR.
+        // This is a real PTY. Apply explicit per-agent overrides afterwards.
+        cmd.env_remove("NO_COLOR");
         for (k, v) in &spec.env_pairs {
             cmd.env(k, v);
         }
@@ -939,6 +942,7 @@ fn build_spawn_command_spec(
     let mut key_set: BTreeSet<String> = std::env::vars_os()
         .map(|(k, _)| k.to_string_lossy().into_owned())
         .collect();
+    key_set.retain(|key| !key.eq_ignore_ascii_case("NO_COLOR"));
     for (k, _) in &env_pairs {
         key_set.insert(k.clone());
     }

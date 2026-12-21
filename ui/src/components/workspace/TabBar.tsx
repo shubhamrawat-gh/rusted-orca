@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Minimize2, Plus, TerminalSquare, X, Zap } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { cn } from '../../lib/cn';
-import { collectSessionIds, type WorkspaceTab } from '../../lib/layout';
+import { sessionAgent } from '../../lib/sessionAgent';
+import { collectPaneRects, collectSessionIds, type WorkspaceTab } from '../../lib/layout';
 import type { AgentPreset, AgentStatus, ShellOption, TerminalSessionInfo } from '../../lib/types';
 import { useAppStore } from '../../store/useAppStore';
 import { RightSidebarToggle } from '../chrome/WindowChrome';
@@ -88,10 +89,14 @@ export function TabBar({
             const isActive = tab.id === activeTabId;
             const st = tabStatus(tab, sessionsById);
             const hasAttention = st === 'needs-input';
-            const tabPreset =
-              collectSessionIds(tab.root)
-                .map((sid) => sessionsById.get(sid)?.agent_preset)
-                .find(Boolean) ?? null;
+            const panes = collectPaneRects(tab.root);
+            const focused = panes.find(pane => pane.paneId === tab.focusedPaneId) ?? panes[0];
+            const session = sessionsById.get(focused.sessionId);
+            const tabPreset = sessionAgent(session) || panes.map(pane =>
+              sessionAgent(sessionsById.get(pane.sessionId))).find(Boolean);
+            const label = !tab.customTitle && tabPreset && sessionAgent(session)
+              ? presets.find(p => p.id === tabPreset)?.name ?? tab.title
+              : tab.title;
             return (
               <div
                 key={tab.id}
@@ -144,10 +149,10 @@ export function TabBar({
                 ) : (
                   <AgentStatusGlyph status={st} className="shrink-0" />
                 )}
-                <span className="min-w-0 flex-1 truncate font-medium">{tab.title}</span>
+                <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
                 <button
                   type="button"
-                  aria-label={`Close ${tab.title}`}
+                  aria-label={`Close ${label}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     void closeTab(tab.id);

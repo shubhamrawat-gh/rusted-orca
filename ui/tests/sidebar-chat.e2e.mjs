@@ -32,6 +32,17 @@ try {
   const enabled = await dialog.locator('.kc-option:enabled').count();
   console.log({ total, enabled });
   assert.ok(enabled >= 290);
+  assert.equal(await dialog.locator('.kc-logo').count(), total);
+  const broken = await dialog.locator('.kc-logo').evaluateAll(async marks => {
+    const result = await Promise.all(marks.map(async mark => {
+      const image = new Image();
+      image.src = mark.src || mark.style.maskImage.slice(5, -2);
+      try { await image.decode(); return null; }
+      catch { return mark.parentElement.textContent; }
+    }));
+    return result.filter(Boolean);
+  });
+  assert.deepEqual(broken, []);
   if (process.env.KEEL_QA_DIR) await dialog.screenshot({ path: process.env.KEEL_QA_DIR + '/providers.png' });
   await dialog.getByText('Deep Infra', { exact: true }).click();
   await dialog.locator('input[type=password]').fill('test-only-key');

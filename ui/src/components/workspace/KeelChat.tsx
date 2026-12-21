@@ -3,15 +3,15 @@ import { chatCommand, streamChat, desktopChat } from '../../engine/chat';
 import { ArrowUp, ChevronDown, Folder, MessageSquarePlus, Plus, Square } from 'lucide-react';
 import logo from '../../assets/keel-logo.png';
 import { useAppStore } from '../../store/useAppStore';
-import { ModelPicker, recall, remember, type Selection } from './ModelPicker';
+import { ProviderIcon, ModelPicker, recall, remember, type Selection } from './ModelPicker';
 import './chat.css';
 
 type Message = { role: 'user' | 'assistant'; content: string; label: string };
 
 export function ChatLauncher() {
   const launch = useAppStore(s => s.openChat);
-  return <button onClick={() => launch()} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-orange-500/25 bg-orange-500/10 px-2 text-[11.5px] font-medium hover:bg-orange-500/20">
-    <MessageSquarePlus className="size-3.5 text-orange-500" /> Keel Chat
+  return <button onClick={() => launch()} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background/80 px-2 text-[11.5px] font-medium text-foreground transition-colors hover:border-foreground/25 hover:bg-accent/60">
+    <MessageSquarePlus className="size-3.5 text-foreground" /> Keel Chat
   </button>;
 }
 
@@ -119,6 +119,7 @@ export function KeelChat({ id: chatId, workspaceId, open }: { id: string; worksp
               <div className="flex items-center gap-1">
                 <button disabled={running} onClick={() => setPicker('providers')} title="Providers" aria-label="Providers"><Plus /></button>
                 <button disabled={running} className="min-w-0" onClick={() => setPicker('models')}>
+                  {choice && <ProviderIcon service={choice.service} />}
                   {choice ? <span className="truncate"><span className="text-muted-foreground">{choice.service.name} / </span>{choice.model.name}</span> : 'Choose model'}
                   <ChevronDown />
                 </button>

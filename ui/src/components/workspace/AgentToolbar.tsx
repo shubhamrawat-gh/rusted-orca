@@ -15,6 +15,7 @@ import { DropdownMenu } from 'radix-ui';
 import { cn } from '../../lib/cn';
 import type { AgentPreset } from '../../lib/types';
 import { useAppStore } from '../../store/useAppStore';
+import { sessionAgent } from '../../lib/sessionAgent';
 import { ChatLauncher } from './KeelChat';
 import { AgentPresetIcon } from '../icons/AgentPresetIcon';
 
@@ -44,11 +45,12 @@ export function AgentToolbar(): React.JSX.Element | null {
     const map = new Map<string, string>();
     for (const sess of sessions) {
       if (activeWorktreeId && sess.worktree_id !== activeWorktreeId) continue;
-      if (sess.agent_preset && sess.agent_status !== 'exited') {
+      const preset = sessionAgent(sess);
+      if (preset && sess.agent_status !== 'exited') {
         const rank = ['needs-input', 'working', 'done', 'idle'];
-        const previous = map.get(sess.agent_preset);
+        const previous = map.get(preset);
         if (!previous || rank.indexOf(sess.agent_status) < rank.indexOf(previous)) {
-          map.set(sess.agent_preset, sess.agent_status);
+          map.set(preset, sess.agent_status);
         }
       }
     }

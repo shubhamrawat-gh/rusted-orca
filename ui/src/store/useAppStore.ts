@@ -1431,7 +1431,7 @@ export const useAppStore = create<AppState>((set, get) => {
       if (!layout) return;
       setLayout(wtKey, {
         ...layout,
-        tabs: layout.tabs.map((t) => (t.id === tabId ? { ...t, title: trimmed } : t))
+        tabs: layout.tabs.map((t) => (t.id === tabId ? { ...t, title: trimmed, customTitle: true } : t))
       });
     },
 

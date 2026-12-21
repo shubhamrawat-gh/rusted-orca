@@ -21,7 +21,7 @@
 }
 :is(.kc-chat, .kc-picker) button:hover:enabled { background: var(--accent); }
 :is(.kc-chat, .kc-picker) button:disabled { opacity: .45; cursor: default; }
-:is(.kc-chat, .kc-picker) button:focus-visible { outline: 2px solid #f97316; outline-offset: -2px; }
+:is(.kc-chat, .kc-picker) button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .kc-bar { display: flex; gap: 10px; align-items: center; padding: 10px 16px; }
 .kc-chat .kc-bar { font-size: 13px; border-bottom: 1px solid var(--border); }
 .kc-bar button, .kc-footer, .kc-search, .kc-fields p, .kc-options p, .kc-options small { color: var(--muted-foreground); }
@@ -38,8 +38,8 @@
 .kc-composer:focus-within { border-color: color-mix(in srgb, var(--foreground) 28%, var(--border)); }
 .kc-composer textarea { field-sizing: content; max-height: 25vh; min-height: 55px; padding: 4px 6px; width: 100%; resize: none; outline: none; }
 .kc-composer select { background: var(--card); color: var(--muted-foreground); font-size: 13px; }
-.kc-composer .kc-cta, .kc-fields .kc-cta { background: #f97316; color: #180b00; }
-:is(.kc-chat, .kc-picker) .kc-cta:hover:enabled { background: #fb923c; }
+.kc-composer .kc-cta, .kc-fields .kc-cta { background: var(--primary); color: var(--primary-foreground); }
+:is(.kc-chat, .kc-picker) .kc-cta:hover:enabled { background: color-mix(in srgb, var(--primary) 88%, var(--background)); }
 .kc-footer { display: flex; align-items: center; gap: 7px; font-size: 12px; margin: 12px; }
 .kc-thread { flex: 1; width: 100%; overflow-y: auto; padding-block: 22px; user-select: text; }
 .kc-thread article { margin-bottom: 24px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -53,8 +53,12 @@
 .kc-options .kc-option { flex: 1; width: 100%; min-width: 0; padding: 10px 12px; gap: 11px; }
 .kc-item { display: flex; align-items: center; }
 .kc-item [aria-pressed=false] { opacity: .45; }
-.kc-item [aria-pressed=true] { color: #f97316; }
+.kc-item [aria-pressed=true] { color: var(--foreground); }
 .kc-initial { width: 21px; line-height: 21px; background: var(--muted); border-radius: 5px; font-size: 12px; }
 .kc-fields { padding: 14px 20px 20px; display: grid; gap: 16px; font-size: 13px; overflow-y: auto; }
 .kc-fields input { display: block; width: 100%; margin-top: 6px; border-radius: 7px; border: 1px solid var(--border); padding: 10px; background: var(--background); }
 .kc-error { color: var(--destructive); padding: 12px 18px; font-size: 13px; overflow-wrap: anywhere; }
+.kc-logo { display: block; width: 20px; height: 20px; flex-shrink: 0; object-fit: contain; }
+.kc-logo-tinted { mask-size: contain; mask-position: center; mask-repeat: no-repeat; }
+.kc-composer .kc-logo { width: 16px; height: 16px; }
+:root[data-theme='light'] .kc-logo-tinted { filter: brightness(.78); }

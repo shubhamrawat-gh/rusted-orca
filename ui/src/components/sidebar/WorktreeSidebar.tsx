@@ -22,6 +22,7 @@ import { ContextMenu, DropdownMenu, Popover } from 'radix-ui';
 import { cn } from '../../lib/cn';
 import type { AgentStatus, ProjectInfo, TerminalSessionInfo, WorktreeInfo } from '../../lib/types';
 import { useAppStore } from '../../store/useAppStore';
+import { sessionAgent } from '../../lib/sessionAgent';
 import { TitlebarLeftControls } from '../chrome/WindowChrome';
 import { AgentPresetIcon } from '../icons/AgentPresetIcon';
 import { AgentStatusGlyph, ShortcutKeyCombo } from '../icons/KeelIcons';
@@ -49,8 +50,8 @@ const SESSION_BADGE_RANK: Record<AgentStatus, number> = {
 
 function orderSessionsForLogos(wtSessions: TerminalSessionInfo[]): TerminalSessionInfo[] {
   return [...wtSessions].sort((a, b) => {
-    const aAgent = a.agent_preset && a.agent_preset !== 'shell' ? 0 : 1;
-    const bAgent = b.agent_preset && b.agent_preset !== 'shell' ? 0 : 1;
+    const aAgent = sessionAgent(a) ? 0 : 1;
+    const bAgent = sessionAgent(b) ? 0 : 1;
     if (aAgent !== bAgent) return aAgent - bAgent;
     return (SESSION_BADGE_RANK[a.agent_status] ?? 9) - (SESSION_BADGE_RANK[b.agent_status] ?? 9);
   });
@@ -337,7 +338,7 @@ export function WorktreeSidebar(): React.JSX.Element | null {
               const isActive = wt.id === activeWorktreeId;
               const isUnread = unreadWorktreeIds.has(wt.id);
               const wtSessions = sessionsByWorktree.get(wt.id) ?? [];
-              const agentState = dominantStatus(wtSessions.filter(s => s.agent_preset && s.agent_preset !== 'shell'));
+              const agentState = dominantStatus(wtSessions.filter(s => sessionAgent(s)));
               const chatWorking = chats.some(c => c.workspace === wt.id && c.running);
               const agentStatus = chatWorking && agentState !== 'needs-input' ? 'working' : agentState;
               const last = rows[vRow.index + 1]?.kind !== 'worktree';
@@ -455,7 +456,7 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                               {wt.status.behind > 0 ? <span>↓{wt.status.behind}</span> : null}
                               {wtSessions.length > 0 ? (() => {
                                 const ordered = orderSessionsForLogos(wtSessions);
-                                const shown = ordered.slice(0, displayWidth < 260 ? 2 : 4);
+                                const shown = ordered.slice(0, displayWidth < 235 ? 3 : 4);
                                 const overflow = ordered.length - shown.length;
                                 return (
                                   <span
@@ -468,7 +469,7 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                                         <button
                                           key={sess.id}
                                           type="button"
-                                          data-agent-logo={sess.agent_preset ?? sess.shell}
+                                          data-agent-logo={sessionAgent(sess) ?? sess.shell}
                                           data-agent-status={st}
                                           aria-label={sess.title + " - " + st}
                                           title={`${sess.title || sess.shell} · ${st} (click to focus)`}
@@ -483,7 +484,7 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                                           )}
                                         >
                                           <AgentPresetIcon
-                                            presetId={sess.agent_preset}
+                                            presetId={sessionAgent(sess)}
                                             command={sess.shell}
                                             name={sess.title}
                                             size={15}

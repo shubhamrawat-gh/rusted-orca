@@ -5,7 +5,9 @@ import { Dialog } from 'radix-ui';
 import { matchesModelSearch } from '../../lib/modelSearch';
 import routes from '../../../../crates/keel-providers/routes.json';
 const templates: Record<string, string> = routes.templates;
-const icons = import.meta.glob('../../assets/providers/*.svg', { eager: true, import: 'default' }) as Record<string, string>;
+const icons = new Map(Object.entries(import.meta.glob<string>(
+  '../../assets/providers/*.{svg,png,ico}', { eager: true, import: 'default', query: '?url' }
+)).map(([path, src]) => [path.slice(path.lastIndexOf('/') + 1, path.lastIndexOf('.')), src]));
 
 
 export type Service = { id: string; url: string; name: string; ready: boolean; saved: boolean };
@@ -132,6 +134,7 @@ export function ModelPicker({ selected, providers, choose, close }: {
       <Dialog.Content className="kc-picker" aria-describedby={undefined}>
         <div className="kc-bar">
           {target && <button aria-label="All providers" disabled={busy} onClick={() => view(null)}><ArrowLeft /></button>}
+          {target && <ProviderIcon service={target} />}
           <Dialog.Title className="min-w-0 flex-1 truncate font-semibold">{title}</Dialog.Title>
           {target && !edit && <button onClick={() => view(target, true)}><KeyRound /> Connection</button>}
           <Dialog.Close disabled={busy} aria-label="Close picker"><X /></Dialog.Close>
@@ -181,7 +184,7 @@ export function ModelPicker({ selected, providers, choose, close }: {
                 const id = identity(item);
                 return <div className="kc-item" key={id}>
                   <button className="kc-option" onClick={() => pick(item)} title={item.model.id}>
-                    {selected && identity(selected) === id && <Check className="text-orange-400" />}
+                    {selected && identity(selected) === id && <Check className="text-foreground" />}
                     <span className="truncate">{item.model.name || item.model.id}</span>
                     {item.model.context > 0 && <small className="ml-auto">{Math.round(item.model.context / 1000)}k</small>}
                   </button>
@@ -207,8 +210,24 @@ export function ModelPicker({ selected, providers, choose, close }: {
   </Dialog.Root>;
 }
 
-function ProviderIcon({ service }: { service: Service }) {
-  const src = icons['../../assets/providers/' + service.id + '.svg'];
-  return src ? <img alt="" src={src} className="size-5 shrink-0 dark:brightness-0 dark:invert" /> :
-    <span className="kc-initial">{service.name.slice(0, 1)}</span>;
+// Models.dev supplies most marks as single-color silhouettes. Keep the
+// multicolor assets intact and tint the silhouettes for both themes.
+const accents: Record<string, string> = {
+  openai: '#10a37f', anthropic: '#d97757', google: '#4285f4', deepseek: '#528bff',
+  openrouter: '#9188fa', deepinfra: '#35b8ae', groq: '#f55036', mistral: '#f59e0b',
+  azure: '#168fe7', 'amazon-bedrock': '#f59e0b', alibaba: '#ff6a00',
+  aihubmix: '#6d91ff', cohere: '#42b394', 'huggingface': '#f8bd34'
+};
+const fullColor = new Set(['302ai', 'atomic-chat', 'hpc-ai', 'novita-ai', 'orcarouter',
+  'regolo-ai', 'wafer.ai', 'zeldoc', 'zenmux', 'cline-pass', 'gmicloud', 'sakana', 'amd-tokenlab']);
+
+export function ProviderIcon({ service }: { service: Service }) {
+  const src = icons.get(service.id);
+  if (!src) return <span className="kc-initial">{service.name.slice(0, 1)}</span>;
+  if (fullColor.has(service.id)) return <img alt="" src={src} className="kc-logo" />;
+  const hue = Array.from(service.id).reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0);
+  return <span aria-hidden className="kc-logo kc-logo-tinted" style={{
+    maskImage: 'url("' + src + '")',
+    backgroundColor: accents[service.id] ?? 'hsl(' + hue + ' 65% 60%)'
+  }} />;
 }
