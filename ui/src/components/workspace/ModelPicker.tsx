@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
 import { chatCommand, desktopChat } from '../../engine/chat';
-import { ArrowLeft, Check, ChevronRight, KeyRound, Plus, Search, Star, X } from 'lucide-react';
-import { Dialog } from 'radix-ui';
+import { ArrowLeft, Check, ChevronRight, KeyRound, Plus, Search, Star, X, Zap, RotateCcw } from 'lucide-react';
+import { Dialog, Popover } from 'radix-ui';
 import { matchesModelSearch } from '../../lib/modelSearch';
 import routes from '../../../../crates/keel-providers/routes.json';
 const templates: Record<string, string> = routes.templates;
@@ -12,7 +12,7 @@ const icons = new Map(Object.entries(import.meta.glob<string>(
 
 export type Service = { id: string; url: string; name: string; ready: boolean; saved: boolean };
 export type Model = { id: string; name: string; context: number; reasoning: boolean };
-export type Selection = { service: Service; model: Model };
+export type Selection = { service: Service; model: Model; effort?: string };
 
 export function recall<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem('keel.chat.' + key) ?? 'null') ?? fallback; }
@@ -31,7 +31,9 @@ function identity(s: Selection) {
 const custom: Service = { id: 'keel-custom', name: '', url: '', ready: false, saved: false };
 const popular = ['openai', 'anthropic', 'google', 'openrouter', 'deepinfra', 'deepseek', 'groq'];
 
-export function ModelPicker({ selected, providers, choose, close }: {
+export function ModelPicker({ selected, providers, choose, close, anchor, hasHistory }: {
+  anchor: HTMLButtonElement | null;
+  hasHistory: boolean;
   selected: Selection | null;
   providers: boolean;
   choose: (item: Selection | null) => void;
@@ -50,6 +52,29 @@ export function ModelPicker({ selected, providers, choose, close }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+
+  const compact = !!(target && !edit && anchor && !providers);
+  const [position, setPosition] = useState<CSSProperties>();
+  useLayoutEffect(() => {
+    if (!compact || !anchor) return;
+    function place() {
+      const rect = anchor!.getBoundingClientRect();
+      const width = Math.min(416, window.innerWidth - 24);
+      const above = rect.top - 20;
+      if (above < 240) {
+        setPosition(undefined);
+        return;
+      }
+      setPosition({
+        width, maxHeight: Math.min(450, above),
+        left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)),
+        bottom: window.innerHeight - rect.top + 6, top: 'auto', transform: 'none'
+      });
+    }
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [compact, anchor]);
 
   useEffect(() => {
     let alive = true;
@@ -111,6 +136,8 @@ export function ModelPicker({ selected, providers, choose, close }: {
   }
 
   function pick(item: Selection) {
+    const previous = recent.find(r => identity(r) === identity(item));
+    if (item.model.reasoning && item.effort === undefined && previous) item = { ...item, effort: previous.effort };
     remember('recent', [item, ...recent.filter(s => identity(s) !== identity(item))].slice(0, 10));
     choose(item);
     close();
@@ -130,13 +157,17 @@ export function ModelPicker({ selected, providers, choose, close }: {
   const manual = query.trim();
   return <Dialog.Root open onOpenChange={open => { if (!open && !busy) close(); }}>
     <Dialog.Portal>
-      <Dialog.Overlay className="kc-shade" />
-      <Dialog.Content className="kc-picker" aria-describedby={undefined}>
+      <Dialog.Overlay className={compact ? "kc-clear" : "kc-shade"} />
+      <Dialog.Content className={compact ? 'kc-picker kc-compact' : 'kc-picker'} style={compact ? position : undefined} aria-describedby={undefined}>
         <div className="kc-bar">
+          {compact && <label className="kc-search">
+            <input autoFocus aria-label="Search models" value={query} onChange={e => setQuery(e.target.value)}
+              placeholder="Search models or enter a model ID" />
+          </label>}
           {target && <button aria-label="All providers" disabled={busy} onClick={() => view(null)}><ArrowLeft /></button>}
-          {target && <ProviderIcon service={target} />}
-          <Dialog.Title className="min-w-0 flex-1 truncate font-semibold">{title}</Dialog.Title>
-          {target && !edit && <button onClick={() => view(target, true)}><KeyRound /> Connection</button>}
+          {target && !compact && <ProviderIcon service={target} />}
+          <Dialog.Title className={compact ? "sr-only" : "min-w-0 flex-1 truncate font-semibold"}>{title}</Dialog.Title>
+          {target && !edit && <button aria-label="Connection" onClick={() => view(target, true)}><KeyRound />{!compact && ' Connection'}</button>}
           <Dialog.Close disabled={busy} aria-label="Close picker"><X /></Dialog.Close>
         </div>
         {edit && target ? <form className="kc-fields" onSubmit={e => { e.preventDefault(); void save(); }}>
@@ -162,10 +193,12 @@ export function ModelPicker({ selected, providers, choose, close }: {
             <button className="kc-cta ml-auto" disabled={busy}>{busy ? 'Saving…' : 'Choose model'}<ChevronRight /></button>
           </div>
         </form> : <>
-          <label className="kc-search"><Search />
+          {!compact && <label className="kc-search"><Search />
             <input key={target?.url ?? 'providers'} autoFocus value={query} onChange={e => setQuery(e.target.value)}
               placeholder={target ? 'Search models or enter a model ID' : 'Search providers'} />
-          </label>
+          </label>}
+          {hasHistory && (!target || target.url !== selected?.service.url) &&
+            <small className="kc-notice">Changing providers starts a new chat.</small>}
           <div className="kc-options">
             {!loading && !error && !target && !services.some(s => matchesModelSearch(query, [s.name, s.id])) &&
               <p>No matching providers. Add an OpenAI-compatible endpoint below.</p>}
@@ -182,10 +215,13 @@ export function ModelPicker({ selected, providers, choose, close }: {
               <p>{heading}</p>
               {items.map(item => {
                 const id = identity(item);
-                return <div className="kc-item" key={id}>
+                const active = !!selected && identity(selected) === id;
+                return <div className="kc-item" key={id} data-selected={active}>
                   <button className="kc-option" onClick={() => pick(item)} title={item.model.id}>
-                    {selected && identity(selected) === id && <Check className="text-foreground" />}
+                    <ProviderIcon service={item.service} />
                     <span className="truncate">{item.model.name || item.model.id}</span>
+                    {item.effort && <small className="capitalize">{item.effort}</small>}
+                    {active && <Check />}
                     {item.model.context > 0 && <small className="ml-auto">{Math.round(item.model.context / 1000)}k</small>}
                   </button>
                   <button aria-label={'Favorite ' + item.model.name} aria-pressed={fav(item)} onClick={() => {
@@ -230,4 +266,45 @@ export function ProviderIcon({ service }: { service: Service }) {
     maskImage: 'url("' + src + '")',
     backgroundColor: accents[service.id] ?? 'hsl(' + hue + ' 65% 60%)'
   }} />;
+}
+
+const levels = ['Default', 'Low', 'Medium', 'High'];
+
+export function ThinkingLevel({ selection, disabled, change, models }: {
+  selection: Selection; disabled: boolean;
+  change: (selection: Selection) => void; models: () => void;
+}) {
+  const index = Math.max(0, levels.findIndex(level => level.toLowerCase() === selection.effort));
+  function update(step: number) {
+    const next = { ...selection, effort: step ? levels[step].toLowerCase() : '' };
+    const recent = recall<Selection[]>('recent', []);
+    remember('recent', [next, ...recent.filter(item => identity(item) !== identity(next))].slice(0, 10));
+    change(next);
+  }
+  return <Popover.Root>
+    <Popover.Trigger disabled={disabled} className="kc-level-trigger" aria-label="Thinking level" title="Thinking level">
+      <Zap />{levels[index]}
+    </Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content className="kc-thinking" side="top" align="center" sideOffset={9}
+        collisionPadding={12} aria-label="Thinking level">
+        <div className="kc-thinking-head">
+          <Zap />
+          <strong>{levels[index]}</strong>
+          <button title="Reset to default" aria-label="Reset thinking level" onClick={() => update(0)}>
+            <RotateCcw />
+          </button>
+        </div>
+        <Popover.Close onClick={models} className="kc-thinking-model">
+          <span className="truncate">{selection.model.name}</span><ChevronRight />
+        </Popover.Close>
+        <div className="kc-track" style={{ '--progress': (index / (levels.length - 1)) * 100 + '%' } as CSSProperties}>
+          <div aria-hidden="true">{levels.map(level => <i key={level} />)}</div>
+          <input type="range" min={0} max={levels.length - 1} step={1} value={index}
+            aria-label="Reasoning effort" aria-valuetext={levels[index]}
+            onChange={e => update(e.currentTarget.valueAsNumber)} />
+        </div>
+      </Popover.Content>
+    </Popover.Portal>
+  </Popover.Root>;
 }

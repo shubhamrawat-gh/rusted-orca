@@ -13,6 +13,7 @@ export async function chatCommand<T>(command: string, args: Record<string, unkno
 
 export type Turn = {
   id: string; target: Service; model: Model['id']; effort: string | null;
+  context?: { project_id: string; worktree_id: string };
   messages: { role: string; content: string }[];
 };
 

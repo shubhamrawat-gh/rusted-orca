@@ -10,7 +10,8 @@ try {
     ? { executablePath: process.env.CHROME_PATH }
     : { channel: 'chrome' });
   const page = await browser.newPage({ viewport: { width: 1100, height: 640 } });
-  page.setDefaultTimeout(20000);
+  page.setDefaultTimeout(12000);
+  page.on('pageerror', e => console.error(e.message));
   await page.goto(server.resolvedUrls.local[0]);
   const button = name => page.getByRole('button', { name, exact: true });
   await button('Keel Chat').click();
@@ -18,6 +19,7 @@ try {
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
       invoke: async (command, args) => {
+        if (!command.startsWith('chat_')) throw Error('No desktop service in browser test');
         if (command === 'chat_catalog') return [{
           id: 'deepinfra', name: 'Deep Infra', url: 'https://api.deepinfra.com/v1/openai', ready: true
         }];
@@ -26,6 +28,10 @@ try {
         ];
         if (command === 'chat_send') {
           window.turn = args.request;
+          if (args.request.messages.length > 1) {
+            window.delta = chunk => args.output.onmessage(chunk);
+            return new Promise(resolve => { window.finish = resolve; });
+          }
           args.output.onmessage('Test ');
           args.output.onmessage('reply');
         }
@@ -38,14 +44,65 @@ try {
   await button('Favorite GLM-5.3').click();
   await page.getByText('Favorites').waitFor();
   await page.getByText('GLM-5.3', { exact: true }).click();
-  await page.getByLabel('Reasoning effort').selectOption('high');
+  await button('GLM-5.3').click();
+  if (process.env.KEEL_QA_DIR) await page.screenshot({ path: process.env.KEEL_QA_DIR + '/picker016.png' });
+  await page.keyboard.press('Escape');
+  await button('Thinking level').click();
+  const slider = page.getByRole('slider', { name: 'Reasoning effort' });
+  await slider.press('End');
+  assert.equal(await slider.getAttribute('aria-valuetext'), 'High');
+  await button('Reset thinking level').click();
+  assert.equal(await slider.getAttribute('aria-valuetext'), 'Default');
+  await slider.press('End');
+  if (process.env.KEEL_QA_DIR) await page.screenshot({ path: process.env.KEEL_QA_DIR + '/level016.png' });
+  await page.keyboard.press('Escape');
   await page.getByLabel('Message', { exact: true }).fill('hello');
   await button('Send message').click();
   await page.getByText('Test reply').waitFor();
   const turn = await page.evaluate(() => window.turn);
+  assert.deepEqual(turn.context, { project_id: 'proj-keel', worktree_id: 'wt-main' });
+  await button('Share project context').click();
+  assert.equal(await button('Share project context').getAttribute('aria-pressed'), 'false');
   assert.equal(turn.model, 'mock/glm-5.3');
   assert.equal(turn.effort, 'high');
   assert.deepEqual(turn.messages, [{ role: 'user', content: 'hello' }]);
+  const bubble = page.locator('.kc-bubble').first();
+  const bounds = await bubble.boundingBox();
+  assert.ok(bounds.width < 100 && bounds.x > 550);
+  await button('Thinking level').click();
+  await slider.press('Home');
+  await slider.press('ArrowRight');
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Message', { exact: true }).fill('Show me a table');
+  await button('Send message').click();
+  await page.getByText('Thinking\u2026').waitFor();
+  assert.equal(await page.evaluate(() => window.turn.context), undefined);
+  await page.getByText(/Switched to GLM-5.3/).waitFor();
+  await page.evaluate(() => {
+    for (const part of ['**Current status**\n\n', '| Name | Status |\n|---|---|\n', '| Keel | Ready |\n\n',
+      'Run \x60cargo test\x60 to check the workspace.\n\n', '![Blocked](https://example.invalid/test.png)']) window.delta(part);
+  });
+  await page.locator('.kc-prose table').waitFor();
+  assert.equal(await page.locator('.kc-prose img').count(), 0);
+  await page.getByText('Writing\u2026').waitFor();
+  if (process.env.KEEL_QA_DIR) await page.screenshot({ path: process.env.KEEL_QA_DIR + '/thread016.png' });
+  await page.evaluate(() => window.delta('\n\n' + 'First paragraph.\n\n'.repeat(35)));
+  const thread = page.locator('.kc-thread');
+  const atBottom = () => page.waitForFunction(() => {
+    const el = document.querySelector('.kc-thread');
+    return el.scrollTop > 0 && el.scrollHeight - el.clientHeight - el.scrollTop < 3;
+  });
+  await atBottom();
+  await thread.evaluate(el => { el.scrollTop = 30; });
+  await button('Jump to latest').waitFor();
+  await page.evaluate(() => window.delta('Last paragraph.'));
+  await page.getByText('Last paragraph.').waitFor();
+  assert.equal(await thread.evaluate(el => el.scrollTop), 30);
+  await button('Jump to latest').click();
+  await atBottom();
+  await page.evaluate(() => window.finish());
+  await button('Stop reply').waitFor({ state: 'hidden' });
+  await page.getByText('Last paragraph.').waitFor();
   await button('Providers').click();
   await button('Add custom provider').click();
   await page.getByPlaceholder('http://localhost:11434/v1').waitFor();

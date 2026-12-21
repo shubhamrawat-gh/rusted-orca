@@ -276,22 +276,23 @@ body,
 [data-keel-sidebar] .sidebar-toggle { color: var(--worktree-sidebar-foreground); }
 [data-keel-sidebar] .sidebar-toggle svg { width: 21px; height: 21px; }
 [data-keel-sidebar] .sidebar-toggle-compact svg { width: 17px; height: 17px; }
-.branch-row::before, .branch-row::after {
+.branch-row::before {
   content: '';
   position: absolute;
-  left: 20px;
+  left: 16px; top: -2px; height: 51px; width: 1px;
   background: var(--worktree-sidebar-section-divider);
 }
-.branch-row::before { top: -3px; height: 52px; width: 1px; }
-.branch-row[data-last]::before { height: 46px; }
-.branch-row::after { width: 11px; height: 1px; top: 18px; }
+.branch-row[data-last]::before { height: 27px; }
 [data-worktree-card-active]::before {
   content: '';
   position: absolute;
-  inset: 2px auto 2px 0;
-  width: 2px;
-  background: #ffb523;
+  left: -10px; width: 2px; height: 17px;
   border-radius: 2px;
+  background: var(--keel-accent);
+}
+[data-worktree-card-surface]:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: -1px;
 }
 [data-activity=working] > span:first-child svg { width: 17px; height: 17px; }
 @media (prefers-reduced-motion: reduce) {
@@ -307,11 +308,8 @@ body,
 }
 
 [data-worktree-card-surface][data-worktree-card-active='primary'] {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--worktree-sidebar-foreground) 7.5%, transparent);
-}
-.dark [data-worktree-card-surface][data-worktree-card-active='primary'] {
-  background: #2d313a;
+  background: color-mix(in srgb, var(--worktree-sidebar-foreground) 8%, var(--worktree-sidebar));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--worktree-sidebar-foreground) 5%, transparent);
 }
 
 /* Editor / Diff Header */

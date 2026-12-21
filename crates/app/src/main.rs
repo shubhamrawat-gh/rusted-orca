@@ -2,6 +2,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod chat;
+mod chat_context;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

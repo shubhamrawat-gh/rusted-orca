@@ -173,7 +173,14 @@ pub struct Turn {
 }
 
 #[derive(Deserialize)]
+pub struct ProjectContext {
+    project_id: String,
+    worktree_id: String,
+}
+
+#[derive(Deserialize)]
 pub struct Request {
+    context: Option<ProjectContext>,
     id: String,
     target: Target,
     model: String,
@@ -190,20 +197,13 @@ pub fn chat_stop(id: String, active: State<'_, ActiveChats>) {
 
 #[tauri::command]
 pub async fn chat_send(
-    request: Request,
+    mut request: Request,
+    state: State<'_, super::AppState>,
     output: Channel<String>,
     active: State<'_, ActiveChats>,
 ) -> Result<(), String> {
-    let messages: Vec<_> = request
-        .messages
-        .iter()
-        .map(|m| Message {
-            role: m.role,
-            content: &m.content,
-        })
-        .collect();
     if request.model.trim().is_empty()
-        || messages.is_empty()
+        || !matches!(request.messages.last().map(|m| m.role), Some(Role::User))
         || !matches!(
             request.effort.as_deref(),
             None | Some("low" | "medium" | "high")
@@ -221,22 +221,91 @@ pub async fn chat_send(
         }
         chats.insert(request.id.clone(), cancel);
     }
-    let mut received = false;
-    let result = tokio::select! {
-        _ = stopped => Ok(()),
-        result = client.stream_with_effort(&request.model, &messages, None, request.effort.as_deref(), |delta| {
-            if let Delta::Text(text) = delta {
-                received |= !text.is_empty();
-                let clean = redactor.apply(text);
-                if !clean.is_empty() {
-                    output.send(clean).map_err(|_| std::io::Error::other("Chat closed"))?;
-                }
+    let send = async {
+        if let Some(context) = request.context.take() {
+            let engine = state.engine.clone();
+            let turn = request.messages.last_mut().ok_or("Missing question")?;
+            let question = turn.content.clone();
+            let sample = tokio::task::spawn_blocking(move || {
+                let project = engine
+                    .list_projects()
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .find(|p| p.id == context.project_id)
+                    .ok_or("Project is no longer available")?;
+                let tree = engine
+                    .list_worktrees(Some(&project.id))
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .find(|t| t.id == context.worktree_id)
+                    .ok_or("Worktree is no longer available")?;
+                let paths = engine
+                    .list_worktree_files(&tree.id, 2400)
+                    .map_err(|e| e.to_string())?
+                    .into_iter()
+                    .filter(|f| f.size <= 256 * 1024 && !f.is_dir)
+                    .map(|f| f.path)
+                    .collect();
+                Ok::<_, String>(super::chat_context::build(
+                    &project.name,
+                    &tree.branch,
+                    &question,
+                    paths,
+                    |path| {
+                        engine
+                            .read_file(&tree.id, path)
+                            .ok()
+                            .filter(|file| !file.is_binary)
+                            .map(|file| file.content)
+                    },
+                ))
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            turn.content = format!(
+                "{sample}\nEnd of project sample.\n\nUser question:\n{}",
+                turn.content
+            );
+        }
+        let messages: Vec<_> = request
+            .messages
+            .iter()
+            .map(|m| Message {
+                role: m.role,
+                content: &m.content,
+            })
+            .collect();
+        let mut received = false;
+        let result = client
+            .stream_with_effort(
+                &request.model,
+                &messages,
+                None,
+                request.effort.as_deref(),
+                |delta| {
+                    if let Delta::Text(text) = delta {
+                        received |= !text.is_empty();
+                        let clean = redactor.apply(text);
+                        if !clean.is_empty() {
+                            output
+                                .send(clean)
+                                .map_err(|_| std::io::Error::other("Chat closed"))?;
+                        }
+                    }
+                    Ok(())
+                },
+            )
+            .await;
+        match result {
+            Ok(()) if !received => {
+                Err("The provider returned no text. Try a different model.".into())
             }
-            Ok(())
-        }) => match result {
-            Ok(()) if !received => Err("The provider returned no text. Try a different model.".into()),
             other => other.map_err(|e| e.to_string()),
         }
+    };
+    let result = tokio::select! {
+        _ = stopped => Ok(()),
+        result = send => result,
     };
     active.0.lock().remove(&request.id);
     let tail = redactor.finish();

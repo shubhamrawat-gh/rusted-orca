@@ -1333,7 +1333,7 @@ checksum = "66b7e2430c6dff6a955451e2cfc438f09cea1965a9d6f87f7e3b90decc014099"
 
 [[package]]
 name = "engine-agents"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "engine-platform",
  "engine-protocol",
@@ -1348,7 +1348,7 @@ dependencies = [
 
 [[package]]
 name = "engine-core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "arc-swap",
  "dirs 6.0.0",
@@ -1378,7 +1378,7 @@ dependencies = [
 
 [[package]]
 name = "engine-git"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "engine-protocol",
  "parking_lot",
@@ -1393,7 +1393,7 @@ dependencies = [
 
 [[package]]
 name = "engine-ipc"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "engine-core",
  "engine-protocol",
@@ -1407,7 +1407,7 @@ dependencies = [
 
 [[package]]
 name = "engine-platform"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.22.1",
  "libc",
@@ -1417,7 +1417,7 @@ dependencies = [
 
 [[package]]
 name = "engine-protocol"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -1426,7 +1426,7 @@ dependencies = [
 
 [[package]]
 name = "engine-pty"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "engine-platform",
  "engine-protocol",
@@ -1442,7 +1442,7 @@ dependencies = [
 
 [[package]]
 name = "engine-store"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
@@ -2809,11 +2809,11 @@ dependencies = [
 
 [[package]]
 name = "keel-agent"
-version = "0.1.5"
+version = "0.1.6"
 
 [[package]]
 name = "keel-app"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "engine-core",
  "engine-ipc",
@@ -2838,7 +2838,7 @@ dependencies = [
 
 [[package]]
 name = "keel-auth"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "keyring",
  "thiserror 2.0.21",
@@ -2847,7 +2847,7 @@ dependencies = [
 
 [[package]]
 name = "keel-chat-proto"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "serde",
  "uuid",
@@ -2855,7 +2855,7 @@ dependencies = [
 
 [[package]]
 name = "keel-cli"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "clap",
  "crossterm",
@@ -2883,15 +2883,15 @@ dependencies = [
 
 [[package]]
 name = "keel-delegate"
-version = "0.1.5"
+version = "0.1.6"
 
 [[package]]
 name = "keel-mcp"
-version = "0.1.5"
+version = "0.1.6"
 
 [[package]]
 name = "keel-providers"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "dirs 6.0.0",
  "httpdate",
@@ -2911,7 +2911,7 @@ dependencies = [
 
 [[package]]
 name = "keel-registry"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "flate2",
  "serde",
@@ -2921,11 +2921,11 @@ dependencies = [
 
 [[package]]
 name = "keel-session"
-version = "0.1.5"
+version = "0.1.6"
 
 [[package]]
 name = "keel-tools"
-version = "0.1.5"
+version = "0.1.6"
 
 [[package]]
 name = "keyboard-types"

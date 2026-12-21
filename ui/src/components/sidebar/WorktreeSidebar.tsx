@@ -8,6 +8,7 @@ import {
   FolderGit2,
   FolderPlus,
   GitBranch,
+  Files,
   LocateFixed,
   MoreHorizontal,
   Pencil,
@@ -184,11 +185,11 @@ export function WorktreeSidebar(): React.JSX.Element | null {
         <button
           type="button"
           onClick={() => openModal('command-palette')}
-          className="group flex w-full cursor-pointer items-center h-9 gap-2.5 rounded-lg border border-worktree-sidebar-section-divider bg-worktree-sidebar-foreground/[0.075] px-2.5 text-left text-[14px] text-worktree-sidebar-foreground/65 transition-colors hover:bg-worktree-sidebar-foreground/9 hover:text-worktree-sidebar-foreground"
+          className="group flex w-full cursor-pointer items-center h-8 gap-2 rounded-lg border border-worktree-sidebar-section-divider bg-worktree-sidebar-foreground/[0.035] px-2.5 text-left text-[13px] text-worktree-sidebar-foreground/65 transition-colors hover:bg-worktree-sidebar-foreground/9 hover:text-worktree-sidebar-foreground"
         >
           <Search className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
           <span className="flex-1 truncate">Search</span>
-          <span className="pointer-events-none inline-flex shrink-0 items-center rounded-md bg-worktree-sidebar-foreground/10 px-1 py-1">
+          <span className="pointer-events-none inline-flex shrink-0 items-center rounded border border-worktree-sidebar-section-divider px-1 py-0.5">
             <ShortcutKeyCombo
               spec={keybindings.command_palette}
               keyCapClassName="border-none bg-transparent px-0.5 text-[11px] text-worktree-sidebar-foreground/75"
@@ -203,7 +204,7 @@ export function WorktreeSidebar(): React.JSX.Element | null {
           type="button"
           onClick={() => setFilterDirtyOnly((v) => !v)}
           className={cn(
-            'cursor-pointer text-[15px] font-semibold tracking-wide text-worktree-sidebar-foreground/80 hover:text-foreground',
+            'cursor-pointer text-[12px] font-medium text-muted-foreground hover:text-foreground',
             filterDirtyOnly && 'text-foreground'
           )}
           title={filterDirtyOnly ? 'Showing modified worktrees only (click to clear)' : 'Projects'}
@@ -280,7 +281,7 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                       width: '100%',
                       transform: `translateY(${vRow.start}px)`
                     }}
-                    className="group flex h-10 items-center gap-1.5 px-2 text-[15px] font-semibold text-worktree-sidebar-foreground/90"
+                    className="group flex h-10 items-center gap-1.5 px-2 text-[14px] font-semibold tracking-[-0.015em] text-worktree-sidebar-foreground/95"
                   >
                     <button
                       type="button"
@@ -341,6 +342,11 @@ export function WorktreeSidebar(): React.JSX.Element | null {
               const agentState = dominantStatus(wtSessions.filter(s => sessionAgent(s)));
               const chatWorking = chats.some(c => c.workspace === wt.id && c.running);
               const agentStatus = chatWorking && agentState !== 'needs-input' ? 'working' : agentState;
+              const statusLabel = agentStatus === 'needs-input' ? 'Needs input'
+                : agentStatus === 'working' ? 'Working'
+                : agentStatus === 'done' ? 'Completed'
+                : wt.branch && wt.branch !== wt.label && wt.label !== wt.branch + ' (main)' ? wt.branch
+                : wt.status.dirty ? 'Modified' : wt.is_main ? 'Main worktree' : 'Worktree';
               const last = rows[vRow.index + 1]?.kind !== 'worktree';
               const isRenaming = renamingWorktreeId === wt.id;
 
@@ -376,12 +382,12 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                           setRenamingWorktreeId(wt.id);
                         }}
                         className={cn(
-                          'group relative ml-[31px] flex h-[49px] cursor-pointer items-start gap-2 rounded-lg pl-2.5 pr-2 py-1.5 transition-colors',
+                          'group relative ml-[26px] flex h-[48px] cursor-pointer items-center gap-2 rounded-[9px] px-2.5 py-1.5 transition-colors',
                           !isActive && 'worktree-sidebar-card-hover'
                         )}
                       >
                         {/* Leading status slot + unread dot */}
-                        <span className="relative mt-0.5 inline-flex size-5 shrink-0 items-center justify-center">
+                        <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
                           {agentStatus && agentStatus !== 'idle' && agentStatus !== 'exited' ? (
                             <AgentStatusGlyph status={agentStatus} />
                           ) : row.project.kind === 'folder' ? (
@@ -425,43 +431,37 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                             ) : (
                               <span
                                 className={cn(
-                                  'truncate text-[14px] leading-5',
+                                  'truncate text-[13px] leading-5 tracking-[-0.01em]',
                                   isActive
                                     ? 'font-medium text-foreground'
                                     : 'text-worktree-sidebar-foreground/85'
                                 )}
                               >
-                                {wt.label}
+                                {wt.is_main && wt.label === wt.branch + ' (main)' ? wt.branch : wt.label}
                               </span>
                             )}
 
-                            <div className="flex shrink-0 items-center gap-1">
-                              {agentStatus === 'needs-input' ? (
-                                <span className="inline-flex h-4 items-center rounded-[5px] bg-agent-question/15 px-1.5 text-[10px] font-medium text-agent-question-text">
-                                  Needs you
-                                </span>
-                              ) : null}
-                              {wt.status.dirty ? (
-                                <span className="text-[13px] font-medium tabular-nums text-amber-600 dark:text-amber-400">
-                                  {wt.status.changed_files}
-                                </span>
-                              ) : null}
-                            </div>
+                            {wt.status.dirty && (
+                              <span title={wt.status.changed_files + ' changed files'}
+                                className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium tabular-nums text-muted-foreground">
+                                <Files className="size-3" strokeWidth={1.6} />{wt.status.changed_files}
+                              </span>
+                            )}
                           </div>
-
-                          <div className="flex items-center justify-between gap-1 text-xs text-worktree-sidebar-foreground/60">
-                            <span className="truncate font-mono" title={wt.branch}>{wt.branch}</span>
+                          <div className="flex h-4 items-center justify-between gap-1 text-[11.5px] text-muted-foreground">
+                            <span className={cn('truncate', agentStatus === 'needs-input' && 'text-agent-question-text')}
+                              title={wt.branch}>{statusLabel}</span>
                             <span className="flex shrink-0 items-center gap-1.5 text-[10px] tabular-nums">
                               {wt.status.ahead > 0 ? <span>↑{wt.status.ahead}</span> : null}
                               {wt.status.behind > 0 ? <span>↓{wt.status.behind}</span> : null}
                               {wtSessions.length > 0 ? (() => {
                                 const ordered = orderSessionsForLogos(wtSessions);
-                                const shown = ordered.slice(0, displayWidth < 235 ? 3 : 4);
+                                const shown = ordered.slice(0, displayWidth < 235 ? 1 : displayWidth < 295 ? 2 : 3);
                                 const overflow = ordered.length - shown.length;
                                 return (
                                   <span
                                     data-worktree-agent-stack=""
-                                    className="inline-flex items-center gap-1 px-1"
+                                    className="inline-flex items-center gap-1.5"
                                   >
                                     {shown.map((sess) => {
                                       const st = sess.agent_status;
@@ -487,7 +487,7 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                                             presetId={sessionAgent(sess)}
                                             command={sess.shell}
                                             name={sess.title}
-                                            size={15}
+                                            size={14}
                                           />
                                           {st === 'working' ||
                                           st === 'needs-input' ||
