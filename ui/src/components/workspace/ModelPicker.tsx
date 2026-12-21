@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { chatCommand, desktopChat } from '../../engine/chat';
-import { ArrowLeft, Check, ChevronRight, KeyRound, Plus, Search, Star, X, Zap, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, KeyRound, Plus, Search, Star, X } from 'lucide-react';
 import { Dialog, Popover } from 'radix-ui';
 import { matchesModelSearch } from '../../lib/modelSearch';
 import routes from '../../../../crates/keel-providers/routes.json';
@@ -54,6 +54,25 @@ export function ModelPicker({ selected, providers, choose, close, anchor, hasHis
   const [loading, setLoading] = useState(true);
 
   const compact = !!(target && !edit && anchor && !providers);
+  const options = useRef<HTMLDivElement>(null);
+  const hover = useRef<HTMLDivElement>(null);
+  const currentRow = useRef<HTMLElement | null>(null);
+  function pointAt(row: HTMLElement | null) {
+    if (!row || !hover.current || !options.current) return;
+    currentRow.current = row;
+    hover.current.style.transform = 'translateY(' + row.offsetTop + 'px)';
+    hover.current.style.height = row.offsetHeight + 'px';
+    hover.current.style.opacity = '1';
+  }
+  useLayoutEffect(() => {
+    if (!compact || !options.current) return;
+    const list = options.current;
+    const row = list.querySelector<HTMLElement>('.kc-item[data-selected=true]') ?? list.querySelector<HTMLElement>('.kc-item');
+    currentRow.current = null;
+    if (hover.current) hover.current.style.opacity = '0';
+    pointAt(row);
+    if (row) list.scrollTop = Math.max(0, row.offsetTop - 48);
+  }, [compact, query, models, favorites]);
   const [position, setPosition] = useState<CSSProperties>();
   useLayoutEffect(() => {
     if (!compact || !anchor) return;
@@ -161,7 +180,20 @@ export function ModelPicker({ selected, providers, choose, close, anchor, hasHis
       <Dialog.Content className={compact ? 'kc-picker kc-compact' : 'kc-picker'} style={compact ? position : undefined} aria-describedby={undefined}>
         <div className="kc-bar">
           {compact && <label className="kc-search">
-            <input autoFocus aria-label="Search models" value={query} onChange={e => setQuery(e.target.value)}
+            <input autoFocus aria-label="Search models" value={query}
+              onKeyDown={event => {
+                if (event.nativeEvent.isComposing || !options.current) return;
+                const rows = Array.from(options.current.querySelectorAll<HTMLElement>('.kc-item'));
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  (currentRow.current ?? options.current).querySelector<HTMLButtonElement>('.kc-option')?.click();
+                } else if (rows.length && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+                  event.preventDefault();
+                  const next = rows[(rows.indexOf(currentRow.current!) + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length];
+                  pointAt(next);
+                  next.scrollIntoView({ block: 'nearest' });
+                }
+              }} onChange={e => setQuery(e.target.value)}
               placeholder="Search models or enter a model ID" />
           </label>}
           {target && <button aria-label="All providers" disabled={busy} onClick={() => view(null)}><ArrowLeft /></button>}
@@ -199,7 +231,8 @@ export function ModelPicker({ selected, providers, choose, close, anchor, hasHis
           </label>}
           {hasHistory && (!target || target.url !== selected?.service.url) &&
             <small className="kc-notice">Changing providers starts a new chat.</small>}
-          <div className="kc-options">
+          <div className="kc-options" ref={options}>
+            {compact && <div ref={hover} className="kc-model-glow" />}
             {!loading && !error && !target && !services.some(s => matchesModelSearch(query, [s.name, s.id])) &&
               <p>No matching providers. Add an OpenAI-compatible endpoint below.</p>}
             {loading && <p>Loading…</p>}
@@ -216,7 +249,9 @@ export function ModelPicker({ selected, providers, choose, close, anchor, hasHis
               {items.map(item => {
                 const id = identity(item);
                 const active = !!selected && identity(selected) === id;
-                return <div className="kc-item" key={id} data-selected={active}>
+                return <div className="kc-item" key={id} data-selected={active}
+                  onPointerMove={e => { if (compact && currentRow.current !== e.currentTarget) pointAt(e.currentTarget); }}
+                  onFocus={e => { if (compact) pointAt(e.currentTarget); }}>
                   <button className="kc-option" onClick={() => pick(item)} title={item.model.id}>
                     <ProviderIcon service={item.service} />
                     <span className="truncate">{item.model.name || item.model.id}</span>
@@ -275,7 +310,9 @@ export function ThinkingLevel({ selection, disabled, change, models }: {
   change: (selection: Selection) => void; models: () => void;
 }) {
   const index = Math.max(0, levels.findIndex(level => level.toLowerCase() === selection.effort));
+  const [drag, setDrag] = useState<number | null>(null);
   function update(step: number) {
+    if (step === index) return;
     const next = { ...selection, effort: step ? levels[step].toLowerCase() : '' };
     const recent = recall<Selection[]>('recent', []);
     remember('recent', [next, ...recent.filter(item => identity(item) !== identity(next))].slice(0, 10));
@@ -283,26 +320,43 @@ export function ThinkingLevel({ selection, disabled, change, models }: {
   }
   return <Popover.Root>
     <Popover.Trigger disabled={disabled} className="kc-level-trigger" aria-label="Thinking level" title="Thinking level">
-      <Zap />{levels[index]}
+      <span key={index}>{levels[index]}</span>
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content className="kc-thinking" side="top" align="center" sideOffset={9}
         collisionPadding={12} aria-label="Thinking level">
         <div className="kc-thinking-head">
-          <Zap />
-          <strong>{levels[index]}</strong>
-          <button title="Reset to default" aria-label="Reset thinking level" onClick={() => update(0)}>
-            <RotateCcw />
-          </button>
+          <strong key={index}>{levels[index]}</strong>
+          {index > 0 && <button title="Use the model default" aria-label="Reset thinking level"
+            onClick={event => {
+              event.currentTarget.closest('.kc-thinking')?.querySelector<HTMLInputElement>('input')?.focus();
+              update(0);
+            }}>Reset</button>}
         </div>
         <Popover.Close onClick={models} className="kc-thinking-model">
           <span className="truncate">{selection.model.name}</span><ChevronRight />
         </Popover.Close>
-        <div className="kc-track" style={{ '--progress': (index / (levels.length - 1)) * 100 + '%' } as CSSProperties}>
+        <div className="kc-track" data-max={index === levels.length - 1} data-drag={drag !== null}
+          style={{ '--progress': ((drag ?? index) / (levels.length - 1)) * 100 + '%' } as CSSProperties}>
           <div aria-hidden="true">{levels.map(level => <i key={level} />)}</div>
-          <input type="range" min={0} max={levels.length - 1} step={1} value={index}
+          <input type="range" min={0} max={levels.length - 1} step={0.01} value={drag ?? index}
+            onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); setDrag(index); }}
+            onLostPointerCapture={() => setDrag(null)}
+            onKeyDown={e => {
+              const next = e.key === 'Home' ? 0 : e.key === 'End' ? levels.length - 1
+                : ['ArrowRight', 'ArrowUp'].includes(e.key) ? index + 1
+                : ['ArrowLeft', 'ArrowDown'].includes(e.key) ? index - 1 : null;
+              if (next !== null) {
+                e.preventDefault();
+                update(Math.min(levels.length - 1, Math.max(0, next)));
+              }
+            }}
             aria-label="Reasoning effort" aria-valuetext={levels[index]}
-            onChange={e => update(e.currentTarget.valueAsNumber)} />
+            onChange={e => {
+              const value = e.currentTarget.valueAsNumber;
+              if (e.currentTarget.matches(':active')) setDrag(value);
+              update(Math.round(value));
+            }} />
         </div>
       </Popover.Content>
     </Popover.Portal>

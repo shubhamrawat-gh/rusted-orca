@@ -47,7 +47,7 @@ try {
   await page.getByText('Favorites').waitFor();
   await page.getByText('GLM-5.3', { exact: true }).click();
   await button('GLM-5.3').click();
-  if (process.env.KEEL_QA_DIR) await page.screenshot({ path: process.env.KEEL_QA_DIR + '/picker016.png' });
+  if (process.env.KEEL_QA_DIR) await page.screenshot({ path: process.env.KEEL_QA_DIR + '/picker017.png' });
   await page.keyboard.press('Escape');
   await button('Thinking level').click();
   const slider = page.getByRole('slider', { name: 'Reasoning effort' });
@@ -55,10 +55,23 @@ try {
   assert.equal(await slider.getAttribute('aria-valuetext'), 'High');
   await button('Reset thinking level').click();
   assert.equal(await slider.getAttribute('aria-valuetext'), 'Default');
-  await slider.press('End');
-  if (process.env.KEEL_QA_DIR) await page.screenshot({ path: process.env.KEEL_QA_DIR + '/level016.png' });
+  assert.equal(await button('Reset thinking level').count(), 0);
+  const rail = await slider.boundingBox();
+  await page.mouse.move(rail.x + 9, rail.y + rail.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rail.x + rail.width - 6, rail.y + rail.height / 2, { steps: 6 });
+  await page.mouse.up();
+  assert.equal(await slider.getAttribute('aria-valuetext'), 'High');
+  await page.locator('.kc-light[data-on=true] canvas').waitFor();
+  const alpha = await page.locator('.kc-light').evaluate(async light => {
+    await Promise.all(light.getAnimations().map(animation => animation.finished));
+    return Number(getComputedStyle(light).opacity);
+  });
+  assert.ok(alpha > 0 && alpha <= .3);
+  if (process.env.KEEL_QA_DIR) await page.screenshot({ path: process.env.KEEL_QA_DIR + '/level017.png' });
   await page.keyboard.press('Escape');
   await page.getByLabel('Message', { exact: true }).fill('hello');
+  if (process.env.KEEL_QA_DIR) await page.locator('.kc-composer').screenshot({ path: process.env.KEEL_QA_DIR + '/composer017.png' });
   await button('Send message').click();
   await page.getByText('Test reply').waitFor();
   const turn = await page.evaluate(() => window.turn);
@@ -86,8 +99,9 @@ try {
   });
   await page.locator('.kc-prose table').waitFor();
   assert.equal(await page.locator('.kc-prose img').count(), 0);
+  await page.locator('.kc-light canvas').waitFor({ state: 'detached' });
   await page.getByText('Writing\u2026').waitFor();
-  if (process.env.KEEL_QA_DIR) await page.screenshot({ path: process.env.KEEL_QA_DIR + '/thread016.png' });
+  if (process.env.KEEL_QA_DIR) await page.screenshot({ path: process.env.KEEL_QA_DIR + '/thread017.png' });
   await page.evaluate(() => window.delta('\n\n' + 'First paragraph.\n\n'.repeat(35)));
   const thread = page.locator('.kc-thread');
   const atBottom = () => page.waitForFunction(() => {
@@ -122,7 +136,7 @@ try {
   await button('Add context').click();
   if (process.env.KEEL_QA_DIR) {
     await page.locator('.kc-suggestions').evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)));
-    await page.screenshot({ path: process.env.KEEL_QA_DIR + '/prompt016.png' });
+    await page.screenshot({ path: process.env.KEEL_QA_DIR + '/prompt017.png' });
   }
   await button('Providers').click();
   await button('Add custom provider').click();

@@ -59,7 +59,7 @@ export function KeelChat({ id: chatId, workspaceId, open }: { id: string; worksp
   }
 
   async function send() {
-    const prompt = draft.trim();
+    const prompt = draft.trim() || (files.length ? 'Review ' + files.map(file => file.name).join(', ') : '');
     if (!prompt || request.current) return;
     if (!choice) { setPicker('providers'); return; }
     const id = crypto.randomUUID();
@@ -124,7 +124,7 @@ export function KeelChat({ id: chatId, workspaceId, open }: { id: string; worksp
             <ChatThread messages={messages} answer={answer} running={running} open={open} />}
           <div className="kc-bottom">
             {error && <div role="alert" className="kc-error">{error}</div>}
-            <PromptBar input={input} workspaceId={workspace?.id} open={open} running={running}
+            <PromptBar high={effort === 'high'} input={input} workspaceId={workspace?.id} open={open} running={running}
               draft={draft} edit={setDraft} files={files} attach={setFiles} error={setError}
               providers={() => setPicker('providers')} submit={() => void send()}
               stop={() => void chatCommand('chat_stop', { id: request.current })}>

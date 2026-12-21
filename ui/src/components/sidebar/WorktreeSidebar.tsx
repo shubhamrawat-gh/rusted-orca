@@ -474,12 +474,87 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                               </span>
                             )}
 
-                            {wt.status.dirty && (
-                              <span title={wt.status.changed_files + ' changed files'}
-                                className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium tabular-nums text-muted-foreground">
-                                <Files className="size-3" strokeWidth={1.6} />{wt.status.changed_files}
-                              </span>
-                            )}
+                            <div className="branch-tools">
+                              {wt.status.dirty && (
+                                <span title={wt.status.changed_files + ' changed files'}
+                                  className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium tabular-nums text-muted-foreground">
+                                  <Files className="size-3" strokeWidth={1.6} />{wt.status.changed_files}
+                                </span>
+                              )}
+                              <DropdownMenu.Root>
+                                <DropdownMenu.Trigger asChild>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => e.stopPropagation()}
+                                    aria-label="Worktree actions"
+                                    className="branch-actions inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-worktree-sidebar-accent hover:text-foreground"
+                                  >
+                                    <MoreHorizontal className="size-3.5" />
+                                  </button>
+                                </DropdownMenu.Trigger>
+                                <DropdownMenu.Portal>
+                                  <DropdownMenu.Content
+                                    align="start"
+                                    sideOffset={4}
+                                    className="z-50 min-w-44 rounded-[12px] border border-menu-border bg-popover p-[6px] text-xs text-popover-foreground shadow-floating"
+                                  >
+                                    <DropdownMenu.Item
+                                      onSelect={() => {
+                                        void selectWorktree(wt.id).then(() => spawnNewTab());
+                                      }}
+                                      className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
+                                    >
+                                      <Plus className="size-3.5" /> New Terminal
+                                    </DropdownMenu.Item>
+                                    {presets
+                                      .filter((p) => p.id !== 'shell')
+                                      .map((preset) => (
+                                        <DropdownMenu.Item
+                                          key={preset.id}
+                                          onSelect={() => {
+                                            void selectWorktree(wt.id).then(() =>
+                                              triggerAgentPreset(preset.id)
+                                            );
+                                          }}
+                                          className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
+                                        >
+                                          <AgentPresetIcon
+                                            presetId={preset.id}
+                                            command={preset.command}
+                                            name={preset.name}
+                                            size={14}
+                                          />
+                                          Launch {preset.name}
+                                        </DropdownMenu.Item>
+                                      ))}
+                                    <DropdownMenu.Separator className="my-1 h-px bg-menu-separator" />
+                                    <DropdownMenu.Item
+                                      onSelect={() => {
+                                        setRenameDraft(wt.label);
+                                        setRenamingWorktreeId(wt.id);
+                                      }}
+                                      className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
+                                    >
+                                      <Pencil className="size-3.5" /> Rename Label
+                                    </DropdownMenu.Item>
+                                    <DropdownMenu.Item
+                                      onSelect={() => void refreshGitDetails(wt.id)}
+                                      className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
+                                    >
+                                      <RefreshCw className="size-3.5" /> Refresh Status
+                                    </DropdownMenu.Item>
+                                    {!wt.is_main ? (
+                                      <DropdownMenu.Item
+                                        onSelect={() => void deleteWorktree(wt.id, false)}
+                                        className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-destructive outline-none hover:bg-destructive/15"
+                                      >
+                                        <Trash2 className="size-3.5" /> Delete Worktree
+                                      </DropdownMenu.Item>
+                                    ) : null}
+                                  </DropdownMenu.Content>
+                                </DropdownMenu.Portal>
+                              </DropdownMenu.Root>
+                            </div>
                           </div>
                           <div className="flex h-4 items-center justify-between gap-1 text-[11.5px] text-muted-foreground">
                             <span className={cn('truncate', agentStatus === 'needs-input' && 'text-agent-question-text')}
@@ -552,81 +627,6 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                             </span>
                           </div>
                         </div>
-
-                        {/* Quick row actions menu on hover */}
-                        <DropdownMenu.Root>
-                          <DropdownMenu.Trigger asChild>
-                            <button
-                              type="button"
-                              onClick={(e) => e.stopPropagation()}
-                              aria-label="Worktree actions"
-                              className="absolute -left-6 top-2 inline-flex size-5 cursor-pointer items-center justify-center rounded bg-worktree-sidebar text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 hover:bg-worktree-sidebar-accent hover:text-foreground"
-                            >
-                              <MoreHorizontal className="size-3.5" />
-                            </button>
-                          </DropdownMenu.Trigger>
-                          <DropdownMenu.Portal>
-                            <DropdownMenu.Content
-                              align="start"
-                              sideOffset={4}
-                              className="z-50 min-w-44 rounded-[12px] border border-menu-border bg-popover p-[6px] text-xs text-popover-foreground shadow-floating"
-                            >
-                              <DropdownMenu.Item
-                                onSelect={() => {
-                                  void selectWorktree(wt.id).then(() => spawnNewTab());
-                                }}
-                                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
-                              >
-                                <Plus className="size-3.5" /> New Terminal
-                              </DropdownMenu.Item>
-                              {presets
-                                .filter((p) => p.id !== 'shell')
-                                .map((preset) => (
-                                  <DropdownMenu.Item
-                                    key={preset.id}
-                                    onSelect={() => {
-                                      void selectWorktree(wt.id).then(() =>
-                                        triggerAgentPreset(preset.id)
-                                      );
-                                    }}
-                                    className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
-                                  >
-                                    <AgentPresetIcon
-                                      presetId={preset.id}
-                                      command={preset.command}
-                                      name={preset.name}
-                                      size={14}
-                                    />
-                                    Launch {preset.name}
-                                  </DropdownMenu.Item>
-                                ))}
-                              <DropdownMenu.Separator className="my-1 h-px bg-menu-separator" />
-                              <DropdownMenu.Item
-                                onSelect={() => {
-                                  setRenameDraft(wt.label);
-                                  setRenamingWorktreeId(wt.id);
-                                }}
-                                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
-                              >
-                                <Pencil className="size-3.5" /> Rename Label
-                              </DropdownMenu.Item>
-                              <DropdownMenu.Item
-                                onSelect={() => void refreshGitDetails(wt.id)}
-                                className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
-                              >
-                                <RefreshCw className="size-3.5" /> Refresh Status
-                              </DropdownMenu.Item>
-                              {!wt.is_main ? (
-                                <DropdownMenu.Item
-                                  onSelect={() => void deleteWorktree(wt.id, false)}
-                                  className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-destructive outline-none hover:bg-destructive/15"
-                                >
-                                  <Trash2 className="size-3.5" /> Delete Worktree
-                                </DropdownMenu.Item>
-                              ) : null}
-                            </DropdownMenu.Content>
-                          </DropdownMenu.Portal>
-                        </DropdownMenu.Root>
                       </div>
                     </ContextMenu.Trigger>
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AtSign, FileText, Mic, Paperclip, Plus, Settings2, Slash, X } from 'lucide-react';
+import { PromptLight } from './PromptLight';
 import { engineClient } from '../../engine/client';
 import type { FileTreeEntry } from '../../lib/types';
 
@@ -7,7 +8,7 @@ export type Attachment = { name: string; text: string };
 type Props = {
   input: RefObject<HTMLTextAreaElement | null>;
   workspaceId?: string;
-  open: boolean; running: boolean;
+  open: boolean; running: boolean; high: boolean;
   draft: string; edit: (draft: string) => void;
   files: Attachment[]; attach: (files: Attachment[]) => void;
   error: (text: string) => void;
@@ -28,9 +29,22 @@ type Speech = {
 };
 type Action = { name: string; hint?: string; icon: ReactNode; run: () => void };
 
-export function PromptBar({ input, workspaceId, open, running, draft, edit, files, attach, error,
+export function PromptBar({ high, input, workspaceId, open, running, draft, edit, files, attach, error,
   providers, submit, stop, children }: Props) {
   const root = useRef<HTMLDivElement>(null);
+  const sendIcon = useRef<SVGSVGElement>(null);
+  const previousRunning = useRef(running);
+  useEffect(() => {
+    if (previousRunning.current === running) return;
+    previousRunning.current = running;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const motion = sendIcon.current?.animate([
+      { transform: 'none' },
+      { transform: 'rotate(' + (running ? 8 : -8) + 'deg) scale(.88,1.135)' },
+      { transform: 'none' }
+    ], { duration: 240, easing: 'cubic-bezier(.77,0,.175,1)' });
+    return () => motion?.cancel();
+  }, [running]);
   const browse = useRef<HTMLInputElement>(null);
   const voice = useRef<Speech | null>(null);
   const [listening, setListening] = useState(false);
@@ -124,16 +138,23 @@ export function PromptBar({ input, workspaceId, open, running, draft, edit, file
       { name: 'Commands', hint: '/', icon: <Slash />, run: () => change(draft.trimEnd() + (draft.trim() ? ' /' : '/')) },
       { name: 'Providers', icon: <Settings2 />, run: () => { setMenu(null); providers(); } }
     ];
-  return <div className="kc-composer" ref={root} data-running={running}
-    onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(null); }}>
+  const cursor = Math.min(highlight, Math.max(0, actions.length - 1));
+  return <div className="kc-composer" onClick={e => {
+    if (e.target === e.currentTarget) input.current?.focus();
+  }} ref={root} data-running={running}
+    onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setMenu(null); }}
+    onPointerDownCapture={e => {
+      if ((e.target as Element).closest('[aria-haspopup]')) setMenu(null);
+    }}>
+    {open && <PromptLight high={high} draft={draft} />}
     <input hidden type="file" ref={browse} onChange={e => {
       const file = e.currentTarget.files?.[0];
       e.currentTarget.value = '';
       if (file) void add(file.name, () => file.size > limit ? Promise.reject() : file.text(), false);
     }} />
-    {menu && <div className="kc-suggestions" aria-label="Prompt suggestions">
+    {menu && <div className="kc-suggestions" key={menu} aria-label="Prompt suggestions">
       {actions.length > 0 ? <>
-        <div className="kc-cursor" style={{ transform: 'translateY(' + highlight * 34 + 'px)' }} />
+        <div className="kc-cursor" style={{ transform: 'translateY(' + cursor * 38 + 'px)' }} />
         {actions.map((action, index) => <button key={action.name} type="button"
           onMouseEnter={() => setHighlight(index)} onMouseDown={e => e.preventDefault()}
           onClick={action.run}>
@@ -150,20 +171,25 @@ export function PromptBar({ input, workspaceId, open, running, draft, edit, file
     </div>}
     <textarea ref={input} value={draft} onChange={e => change(e.target.value)}
       placeholder={listening ? 'Listening…' : workspaceId ? 'Ask anything, @ for files, / for commands' : 'Ask anything, / for commands'}
-      aria-label="Message" rows={1} disabled={locked}
+      aria-label="Message" rows={1} readOnly={locked}
       onKeyDown={e => {
         if (e.nativeEvent.isComposing) return;
-        if (menu && e.key === 'Escape') { setMenu(null); return; }
+        if (e.key === 'Escape' && (menu || running)) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (menu) setMenu(null); else stop();
+          return;
+        }
         if (menu && actions.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
           e.preventDefault();
-          const next = (highlight + (e.key === 'ArrowDown' ? 1 : -1) + actions.length) % actions.length;
+          const next = (cursor + (e.key === 'ArrowDown' ? 1 : -1) + actions.length) % actions.length;
           setHighlight(next);
           root.current?.querySelectorAll('.kc-suggestions button')[next]?.scrollIntoView({ block: 'nearest' });
           return;
         }
-        if (e.key === 'Enter' && !e.shiftKey) {
+        if ((e.key === 'Enter' || (menu && actions.length && e.key === 'Tab')) && !e.shiftKey) {
           e.preventDefault();
-          if (menu && actions[highlight]) actions[highlight].run();
+          if (menu && actions[cursor]) actions[cursor].run();
           else { setMenu(null); submit(); }
         }
       }} />
@@ -176,8 +202,8 @@ export function PromptBar({ input, workspaceId, open, running, draft, edit, file
         {listening ? <span className="kc-eq"><i /><i /><i /></span> : <Mic />}
       </button>
       <button className="kc-cta" aria-label={running ? 'Stop reply' : 'Send message'}
-        disabled={!running && (!draft.trim() || locked)} onClick={() => { setMenu(null); if (running) stop(); else submit(); }}>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path /></svg>
+        disabled={!running && ((!draft.trim() && !files.length) || locked)} onClick={() => { setMenu(null); if (running) stop(); else submit(); }}>
+        <svg ref={sendIcon} viewBox="0 0 20 20" aria-hidden="true"><path /></svg>
       </button>
     </div>
   </div>;

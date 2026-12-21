@@ -276,6 +276,17 @@ body,
 [data-keel-sidebar] .sidebar-toggle { color: var(--worktree-sidebar-foreground); }
 [data-keel-sidebar] .sidebar-toggle svg { width: 21px; height: 21px; }
 [data-keel-sidebar] .sidebar-toggle-compact svg { width: 17px; height: 17px; }
+.branch-tools { display: grid; align-items: center; justify-items: end; min-width: 20px; height: 20px; }
+.branch-tools > * { grid-area: 1 / 1; }
+.branch-actions { position: relative; z-index: 1; opacity: 0; }
+.branch-tools > span { pointer-events: none; }
+.branch-row:is(:hover, :focus-within) .branch-actions,
+.branch-actions[data-state=open], .branch-actions:hover { opacity: 1; }
+.branch-row:is(:hover, :focus-within) .branch-tools > span,
+.branch-tools:has([data-state=open]) > span { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .branch-tools > * { transition: opacity 100ms ease; }
+}
 .branch-lines {
   position: absolute; inset: 0 auto auto 0; pointer-events: none;
   color: color-mix(in srgb, var(--worktree-sidebar-foreground) 15%, transparent);

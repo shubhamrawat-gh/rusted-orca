@@ -15,6 +15,21 @@ try {
     await sidebar.locator('[data-agent-status="' + state + '"]').first().waitFor();
   }
   await page.evaluate(() => document.fonts.ready);
+  const row = sidebar.locator('.branch-row').nth(1);
+  await row.hover();
+  const actions = row.getByRole('button', { name: 'Worktree actions' });
+  const card = await row.locator('[data-worktree-card-surface]').boundingBox();
+  const menu = await actions.boundingBox();
+  assert.ok(menu.x >= card.x + card.width / 2 && menu.x + menu.width <= card.x + card.width);
+  await actions.click();
+  await page.getByRole('menu').first().waitFor();
+  await page.keyboard.press('Escape');
+  await sidebar.locator('.branch-head button[aria-expanded]').first().click();
+  assert.equal(await sidebar.locator('.branch-head button[aria-expanded]').first().getAttribute('aria-expanded'), 'false');
+  await sidebar.locator('.branch-head button[aria-expanded]').first().click();
+  await row.waitFor();
+  await row.hover();
+  await actions.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
   if (process.env.KEEL_QA_DIR) await sidebar.screenshot({ path: process.env.KEEL_QA_DIR + '/sidebar.png' });
   await button('Keel Chat').first().click();
   const input = page.getByLabel('Message', { exact: true });
