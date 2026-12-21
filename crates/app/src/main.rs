@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod branch_menu;
 mod chat;
 mod chat_context;
 
@@ -31,6 +32,11 @@ use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 use tracing::{error, info, warn};
+
+#[tauri::command]
+fn branch_menu_layout(groups: Vec<(u32, Option<u32>)>) -> Result<(String, String, Option<u32>), String> {
+    branch_menu::branch_menu(groups)
+}
 
 #[global_allocator]
 static GLOBAL: MiMalloc = MiMalloc;
@@ -1099,6 +1105,7 @@ fn main() {
             chat::chat_catalog,
             chat::chat_models,
             chat::chat_credentials,
+            branch_menu_layout,
             chat::chat_send,
             chat::chat_stop,
             get_bootstrap,

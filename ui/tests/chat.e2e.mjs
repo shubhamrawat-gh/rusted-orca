@@ -19,6 +19,8 @@ try {
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
       invoke: async (command, args) => {
+        if (command === 'list_worktree_files') return [{ path: 'src/main.rs', size: 64, is_dir: false }];
+        if (command === 'read_worktree_file') return { content: 'fn main() {}', size: 12 };
         if (!command.startsWith('chat_')) throw Error('No desktop service in browser test');
         if (command === 'chat_catalog') return [{
           id: 'deepinfra', name: 'Deep Infra', url: 'https://api.deepinfra.com/v1/openai', ready: true
@@ -103,6 +105,25 @@ try {
   await page.evaluate(() => window.finish());
   await button('Stop reply').waitFor({ state: 'hidden' });
   await page.getByText('Last paragraph.').waitFor();
+  const message = page.getByLabel('Message', { exact: true });
+  await message.fill('@main');
+  await page.locator('.kc-suggestions button').first().waitFor();
+  await message.press('Enter');
+  await page.getByTitle('Remove src/main.rs').click();
+  await message.fill('/sum');
+  await message.press('Enter');
+  assert.equal(await message.inputValue(), 'Summarize the conversation so far.');
+  await button('Add context').click();
+  await message.press('Escape');
+  await page.locator('.kc-composer input[type=file]').setInputFiles({
+    name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('example attachment')
+  });
+  await page.getByTitle('Remove notes.md').click();
+  await button('Add context').click();
+  if (process.env.KEEL_QA_DIR) {
+    await page.locator('.kc-suggestions').evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)));
+    await page.screenshot({ path: process.env.KEEL_QA_DIR + '/prompt016.png' });
+  }
   await button('Providers').click();
   await button('Add custom provider').click();
   await page.getByPlaceholder('http://localhost:11434/v1').waitFor();

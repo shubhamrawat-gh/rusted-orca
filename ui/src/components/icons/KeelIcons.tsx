@@ -1,7 +1,5 @@
 import React from 'react';
 import {
-  Activity,
-  CircleCheck,
   CircleDashed,
   File,
   FileCode2,
@@ -80,23 +78,27 @@ export function AgentStatusGlyph({
   status: AgentStatus;
   className?: string;
 }): React.JSX.Element {
-  if (status === 'working') {
+  if (status === 'working' || status === 'needs-input' || status === 'done') {
+    const label = { working: 'Working', 'needs-input': 'Needs input', done: 'Completed' }[status];
     return (
-      <span className={cn('relative inline-flex size-3.5 items-center justify-center', className)}>
-        <Activity className="size-3 text-agent-working-text animate-pulse" />
-      </span>
+      <svg viewBox="0 0 16 16" role="img" aria-label={label} fill="none" stroke="currentColor"
+        strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
+        className={cn('size-4 shrink-0', status === 'working' && 'text-agent-working-text',
+          status === 'needs-input' && 'text-agent-question-text', status === 'done' && 'text-status-success', className)}>
+        <title>{label}</title>
+        {status === 'working' ? (
+          <g className="origin-center motion-safe:animate-spin">
+            <path d="M8 2a6 6 0 0 1 6 6" />
+            <path d="M13.2 11a6 6 0 0 1-8.2 2.2" opacity=".65" />
+            <path d="M2.8 11a6 6 0 0 1 2.2-8.2" opacity=".35" />
+          </g>
+        ) : status === 'needs-input' ? (
+          <path d="M5 2.5h6a3 3 0 0 1 3 3v3a3 3 0 0 1-3 3H7l-4 2v-2.75a3 3 0 0 1-1-2.25v-3a3 3 0 0 1 3-3ZM5.5 7h5" />
+        ) : (
+          <path d="m1.5 8.5 3 3 6.3-7m-3 6.3.8.8 6-6.7" />
+        )}
+      </svg>
     );
-  }
-  if (status === 'needs-input') {
-    return (
-      <span
-        className={cn('inline-block size-2 rounded-full bg-agent-question ring-2 ring-agent-question/25', className)}
-        title="Needs input"
-      />
-    );
-  }
-  if (status === 'done') {
-    return <CircleCheck className={cn('size-3 text-status-success', className)} />;
   }
   if (status === 'exited') {
     return <CircleDashed className={cn('size-3 text-muted-foreground/60', className)} />;

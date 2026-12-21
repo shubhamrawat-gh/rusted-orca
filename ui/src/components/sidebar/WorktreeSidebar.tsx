@@ -1,8 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { isTauriRuntime } from '../../engine/client';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   ChevronDown,
-  ChevronRight,
   CircleHelp,
   Folder,
   FolderGit2,
@@ -126,8 +127,36 @@ export function WorktreeSidebar(): React.JSX.Element | null {
     return out;
   }, [projects, worktrees, collapsedProjectIds, filterDirtyOnly]);
 
+  // Only ask Rust when the shape or selection changes, never for activity ticks.
+  const menuKey = useMemo(() => {
+    const groups: [number, number | null][] = [];
+    for (const row of rows) {
+      if (row.kind === 'project') groups.push([0, null]);
+      else {
+        const group = groups[groups.length - 1];
+        if (row.worktree.id === activeWorktreeId) group[1] = group[0];
+        group[0]++;
+      }
+    }
+    return JSON.stringify(groups);
+  }, [rows, activeWorktreeId]);
+  type Lines = [string, string, number | null];
+  const [lines, setLines] = useState<Lines | null>(null);
+  React.useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let live = true;
+    void invoke<Lines>('branch_menu_layout', { groups: JSON.parse(menuKey) })
+      .then(value => { if (live) setLines(value); })
+      .catch(() => { if (live) setLines(null); });
+    return () => { live = false; };
+  }, [menuKey]);
+
   const virtualizer = useVirtualizer({
     count: rows.length,
+    getItemKey: idx => {
+      const row = rows[idx];
+      return row.kind === 'project' ? 'project-' + row.project.id : row.worktree.id;
+    },
     getScrollElement: () => scrollRef.current,
     estimateSize: (idx) => (rows[idx]?.kind === 'project' ? 40 : 51),
     overscan: 10
@@ -263,6 +292,13 @@ export function WorktreeSidebar(): React.JSX.Element | null {
               position: 'relative'
             }}
           >
+            {lines && <svg aria-hidden="true" className="branch-lines" width="33" height={virtualizer.getTotalSize()}
+              fill="none" strokeWidth="1.5" strokeLinecap="round">
+              <path d={lines[0]} stroke="currentColor" />
+              {lines[1] && <path key={lines[1]} className="branch-reach" d={lines[1]} pathLength="1" />}
+              <rect x="0" y="0" width="2.5" height="16" rx="1.25" fill="var(--keel-accent)"
+                style={{ opacity: lines[2] === null ? 0 : 1, transform: 'translateY(' + (lines[2] ?? 0) + 'px)' }} />
+            </svg>}
             {virtualizer.getVirtualItems().map((vRow) => {
               const row = rows[vRow.index];
               if (!row) return null;
@@ -281,7 +317,7 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                       width: '100%',
                       transform: `translateY(${vRow.start}px)`
                     }}
-                    className="group flex h-10 items-center gap-1.5 px-2 text-[14px] font-semibold tracking-[-0.015em] text-worktree-sidebar-foreground/95"
+                    className="branch-head group flex h-10 items-center gap-1.5 px-2 text-[14px] font-semibold tracking-[-0.015em] text-worktree-sidebar-foreground/95"
                   >
                     <button
                       type="button"
@@ -289,11 +325,8 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                       onClick={() => toggleProjectCollapsed(row.project.id)}
                       className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
                     >
-                      {row.collapsed ? (
-                        <ChevronRight className="size-4 shrink-0 text-worktree-sidebar-foreground/85" />
-                      ) : (
-                        <ChevronDown className="size-4 shrink-0 text-worktree-sidebar-foreground/85" />
-                      )}
+                      <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground motion-safe:transition-transform',
+                        row.collapsed && '-rotate-90')} />
                       {row.project.kind === 'folder' ? (
                         <Folder className="size-4 shrink-0 text-worktree-sidebar-foreground/85" />
                       ) : (
@@ -352,7 +385,7 @@ export function WorktreeSidebar(): React.JSX.Element | null {
 
               return (
                 <div
-                  className="branch-row"
+                  className={lines ? 'branch-row' : 'branch-row branch-fallback'}
                   data-last={last || undefined}
                   key={wt.id}
                   style={{
@@ -382,7 +415,7 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                           setRenamingWorktreeId(wt.id);
                         }}
                         className={cn(
-                          'group relative ml-[26px] flex h-[48px] cursor-pointer items-center gap-2 rounded-[9px] px-2.5 py-1.5 transition-colors',
+                          'group relative ml-[34px] flex h-[48px] cursor-pointer items-center gap-2 rounded-[9px] px-2.5 py-1.5 transition-colors',
                           !isActive && 'worktree-sidebar-card-hover'
                         )}
                       >

@@ -276,25 +276,33 @@ body,
 [data-keel-sidebar] .sidebar-toggle { color: var(--worktree-sidebar-foreground); }
 [data-keel-sidebar] .sidebar-toggle svg { width: 21px; height: 21px; }
 [data-keel-sidebar] .sidebar-toggle-compact svg { width: 17px; height: 17px; }
-.branch-row::before {
-  content: '';
-  position: absolute;
-  left: 16px; top: -2px; height: 51px; width: 1px;
-  background: var(--worktree-sidebar-section-divider);
+.branch-lines {
+  position: absolute; inset: 0 auto auto 0; pointer-events: none;
+  color: color-mix(in srgb, var(--worktree-sidebar-foreground) 15%, transparent);
 }
-.branch-row[data-last]::before { height: 27px; }
-[data-worktree-card-active]::before {
-  content: '';
-  position: absolute;
-  left: -10px; width: 2px; height: 17px;
-  border-radius: 2px;
-  background: var(--keel-accent);
+.branch-reach { stroke: var(--keel-accent); }
+.branch-fallback::before, .branch-fallback::after {
+  content: ''; position: absolute; left: 16px; top: -2px;
+  border-left: 1px solid var(--worktree-sidebar-section-divider);
 }
+.branch-fallback:not([data-last])::before { height: 51px; }
+.branch-fallback::after {
+  width: 16px; height: 26px; border-bottom: 1px solid var(--worktree-sidebar-section-divider);
+  border-radius: 0 0 0 10px; pointer-events: none;
+}
+.branch-fallback:has([aria-current=page])::after { border-color: var(--keel-accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .branch-lines rect { transition: transform 180ms ease-out, opacity 100ms; }
+  .branch-reach { stroke-dasharray: 1; animation: branch-trace 220ms cubic-bezier(.22,.7,.3,1); }
+  .branch-head, .branch-row { transition: transform 155ms ease-out; }
+  .branch-row > [data-worktree-card-surface] { animation: branch-unfold 150ms ease-out; }
+}
+@keyframes branch-trace { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes branch-unfold { from { opacity: 0; translate: 0 -4px; } }
 [data-worktree-card-surface]:focus-visible {
   outline: 1px solid var(--ring);
   outline-offset: -1px;
 }
-[data-activity=working] > span:first-child svg { width: 17px; height: 17px; }
 @media (prefers-reduced-motion: reduce) {
   [data-keel-sidebar] .animate-pulse { animation: none; }
 }
