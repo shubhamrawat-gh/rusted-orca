@@ -29,7 +29,7 @@ try {
     $configPath = Join-Path $release 'keel-bundle.json'
     $resources = @{}
     $resources[$cli] = 'bin/keel.exe'
-    foreach ($notice in 'LICENSE-OPENCODE-MIT', 'LICENSE-MODELS-DEV-MIT', 'LICENSE-ORCA-MIT', 'THIRD_PARTY_NOTICES.md') {
+    foreach ($notice in 'LICENSE-CODEX-APACHE', 'LICENSE-OPENCODE-MIT', 'LICENSE-MODELS-DEV-MIT', 'LICENSE-ORCA-MIT', 'THIRD_PARTY_NOTICES.md') {
         $resources[(Join-Path $root $notice)] = "licenses/$notice"
     }
     $config = @{bundle = @{resources = $resources}} | ConvertTo-Json -Depth 4
