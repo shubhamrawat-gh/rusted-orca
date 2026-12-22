@@ -64,7 +64,7 @@ export const PAGE_TITLES: Record<string, string> = {
 
 export const UPSTREAM_ORCA_URL = 'https://github.com/stablyai/orca'
 export const REPO_URL = 'https://github.com/shubhamrawat-gh/rusted-orca'
-export const WINDOWS_VERSION = '0.1.1'
+export const WINDOWS_VERSION = '0.1.8'
 export const WINDOWS_FILENAME = `Keel_${WINDOWS_VERSION}_x64-setup.exe`
 export const RELEASE_URL = `${REPO_URL}/releases/tag/v${WINDOWS_VERSION}`
 export const WINDOWS_RELEASE = `${REPO_URL}/releases/download/v${WINDOWS_VERSION}/${WINDOWS_FILENAME}`

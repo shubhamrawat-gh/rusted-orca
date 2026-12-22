@@ -301,6 +301,43 @@ impl Engine {
         };
         engine.sync_sleep_inhibitor();
 
+        // Redraw-only and interrupted terminals may never send a final ready frame.
+        // Clear stale indicators without manufacturing a completion notification.
+        let activity = Arc::downgrade(&engine.inner);
+        std::thread::Builder::new()
+            .name("keel-agent-activity".into())
+            .spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let Some(inner) = activity.upgrade() else {
+                    break;
+                };
+                let trackers = inner.trackers.lock().clone();
+                for (id, tracker) in trackers {
+                    let mut state = tracker.lock();
+                    let Some(t) = state.expire_activity() else {
+                        continue;
+                    };
+                    let Ok(info) = inner.pty.get_info(&id) else {
+                        continue;
+                    };
+                    if info.agent_status == AgentStatus::Exited {
+                        continue;
+                    }
+                    inner.pty.set_agent_status(&id, t.current);
+                    let _ = inner.events_tx.send(EngineEvent::AgentStatusChanged {
+                        session_id: id,
+                        worktree_id: info.worktree_id,
+                        previous: t.previous,
+                        current: t.current,
+                        title: t.title,
+                        notification_body: None,
+                    });
+                    drop(state);
+                    sync_sleep_inhibitor_state(&inner.config, &inner.pty, &inner.sleep_inhibitor);
+                }
+            })
+            .map_err(|e| EngineError::Pty(engine_pty::PtyError::Io(e)))?;
+
         let weak_cfg = Arc::downgrade(&engine.inner);
         let _ = std::thread::Builder::new()
             .name("keel-cfg-watch".into())
@@ -1098,6 +1135,7 @@ impl Engine {
             title.or(Some(resolved_shell.label)),
             None,
             None,
+            false,
         )
     }
 
@@ -1258,6 +1296,7 @@ impl Engine {
             Some(effective_preset.name.clone()),
             Some(&effective_preset),
             Some(invocation.launch_mode),
+            prompt.as_deref().is_some_and(|s| !s.trim().is_empty()),
         )?;
 
         if let Some(stdin_line) = invocation.stdin_prompt {
@@ -1289,6 +1328,7 @@ impl Engine {
             Some(format!("Install {}", spec.display_name)),
             None,
             None,
+            false,
         )
     }
 
@@ -1423,6 +1463,7 @@ impl Engine {
         title: Option<String>,
         preset: Option<&AgentPreset>,
         launch_mode: Option<LaunchMode>,
+        has_prompt: bool,
     ) -> Result<TerminalSessionInfo, EngineError> {
         let scrollback_cap_bytes = self.inner.config.load().scrollback_cap_bytes;
         let session_id = Uuid::new_v4().to_string();
@@ -1431,6 +1472,9 @@ impl Engine {
             preset,
             initial_title,
         )?));
+        if has_prompt {
+            tracker.lock().submit_prompt();
+        }
         self.inner
             .trackers
             .lock()
@@ -1546,7 +1590,14 @@ impl Engine {
     }
 
     pub fn write_terminal(&self, session_id: &str, bytes: &[u8]) -> Result<usize, EngineError> {
-        Ok(self.inner.pty.write(session_id, bytes)?)
+        let written = self.inner.pty.write(session_id, bytes)?;
+        let tracker = self.inner.trackers.lock().get(session_id).cloned();
+        if let Some(tracker) = tracker {
+            tracker
+                .lock()
+                .observe_input(&bytes[..written.min(bytes.len())]);
+        }
+        Ok(written)
     }
 
     pub fn resize_terminal(

@@ -35,6 +35,12 @@ impl StatusTransition {
 #[derive(Debug)]
 pub struct AgentStatusTracker {
     is_agent_session: bool,
+    // Track editing state, never the contents of prompts or credentials.
+    input_chars: usize,
+    pasting: bool,
+    submitted: bool,
+    cancelled: bool,
+    last_activity: Option<std::time::Instant>,
     status: AgentStatus,
     last_title: String,
     working_patterns: Vec<Regex>,
@@ -67,6 +73,11 @@ impl AgentStatusTracker {
 
         Ok(Self {
             is_agent_session,
+            input_chars: 0,
+            pasting: false,
+            submitted: false,
+            cancelled: false,
+            last_activity: None,
             status: AgentStatus::Idle,
             last_title: initial_title,
             working_patterns: working,
@@ -75,6 +86,89 @@ impl AgentStatusTracker {
             text_tail: String::new(),
             raw_tail: String::new(),
             scratch_visible: String::new(),
+        })
+    }
+
+    pub fn submit_prompt(&mut self) {
+        self.submitted = true;
+        self.cancelled = false;
+        self.text_tail.clear();
+        self.input_chars = 0;
+    }
+
+    pub fn observe_input(&mut self, bytes: &[u8]) {
+        if self.status == AgentStatus::Exited {
+            return;
+        }
+        let title = self.last_title.to_lowercase();
+        if !self.is_agent_session
+            && !["claude code", "codex", "opencode", "antigravity"]
+                .iter()
+                .any(|name| title.contains(name))
+        {
+            return;
+        }
+        // Ignore terminal replies, cursor keys, mouse events and focus reports.
+        let mut rest = bytes;
+        while let Some((&byte, tail)) = rest.split_first() {
+            if rest.starts_with(b"\x1b[200~") || rest.starts_with(b"\x1b[201~") {
+                self.pasting = rest[4] == b'0';
+                rest = &rest[6..];
+                continue;
+            }
+            if rest.starts_with(b"\x1b[") {
+                let Some(end) = rest[2..].iter().position(|c| (0x40..=0x7e).contains(c)) else {
+                    break;
+                };
+                let frame = &rest[..end + 3];
+                if frame == b"\x1b[13u" && self.input_chars > 0 {
+                    self.submit_prompt();
+                }
+                rest = &rest[end + 3..];
+                continue;
+            }
+            match byte {
+                0x1b if tail.is_empty() && self.submitted => self.cancelled = true,
+                0x1b => break,
+                3 => {
+                    self.input_chars = 0;
+                    self.cancelled = true;
+                }
+                21 => self.input_chars = 0,
+                8 | 127 => self.input_chars = self.input_chars.saturating_sub(1),
+                b'\r' | b'\n' if !self.pasting && self.input_chars > 0 => self.submit_prompt(),
+                33..=126 | 0xc0..=0xff => self.input_chars = self.input_chars.saturating_add(1),
+                _ => {}
+            }
+            rest = tail;
+        }
+    }
+
+    // A silent terminal is not proof of completion. Stop the animation without a toast.
+    pub fn expire_activity(&mut self) -> Option<StatusTransition> {
+        let stale = self.status == AgentStatus::Working
+            && self
+                .last_activity
+                .is_some_and(|time| time.elapsed().as_secs() >= 30);
+        if !self.cancelled && !stale {
+            return None;
+        }
+        if self.cancelled {
+            self.submitted = false;
+            self.cancelled = false;
+        }
+        self.last_activity = None;
+        if !matches!(self.status, AgentStatus::Working | AgentStatus::NeedsInput) {
+            return None;
+        }
+        let previous = self.status;
+        self.status = AgentStatus::Idle;
+        self.text_tail.clear();
+        Some(StatusTransition {
+            previous,
+            current: AgentStatus::Idle,
+            title: self.last_title.clone(),
+            notification_body: None,
         })
     }
 
@@ -187,6 +281,15 @@ impl AgentStatusTracker {
             }
         }
 
+        // Titles still update while idle. Startup banners, redraws and OSC "ready"
+        // frames are not user turns and must never arm a completion notification.
+        if self.cancelled {
+            return self.expire_activity();
+        }
+        if !self.submitted {
+            return None;
+        }
+
         // 3. Strip ANSI CSI/OSC escapes to evaluate visible terminal lines against preset regexes.
         if needs_text_scan || has_bel {
             self.scratch_visible.clear();
@@ -194,6 +297,9 @@ impl AgentStatusTracker {
             let standalone_bell = has_bel && has_standalone_bell(&text);
             let has_visible = !self.scratch_visible.is_empty();
             if has_visible {
+                if self.scratch_visible.chars().any(|c| !c.is_whitespace()) {
+                    self.last_activity = Some(std::time::Instant::now());
+                }
                 self.text_tail.push_str(&self.scratch_visible);
                 if self.text_tail.len() > TAIL_CAP_BYTES * 2 {
                     let cut = self.text_tail.len() - TAIL_CAP_BYTES;
@@ -211,25 +317,35 @@ impl AgentStatusTracker {
                 {
                     next_status = Some(AgentStatus::NeedsInput);
                 } else if has_visible
-                    && matches_any(&self.done_patterns, &recent_lines, recent_window)
-                {
-                    if self.status == AgentStatus::Working || self.status == AgentStatus::NeedsInput
-                    {
-                        next_status = Some(AgentStatus::Done);
-                    }
-                } else if (has_visible
-                    && matches_any(&self.working_patterns, &recent_lines, recent_window))
-                    || (self.is_agent_session
-                        && self.scratch_visible.chars().any(|c| !c.is_whitespace())
-                        && self.status == AgentStatus::Idle)
+                    && (recent_window.contains("esc to interrupt")
+                        || matches_any(&self.working_patterns, &recent_lines, recent_window))
                 {
                     next_status = Some(AgentStatus::Working);
+                } else if has_visible
+                    && (matches_any(&self.done_patterns, &recent_lines, recent_window)
+                        || recent_lines
+                            .iter()
+                            .any(|line| matches!(line.trim(), "❯" | "›" | "◇"))
+                        || recent_window.contains("Worked for "))
+                {
+                    next_status = Some(AgentStatus::Done);
                 }
             }
         }
 
         let resolved = next_status?;
+        if resolved == AgentStatus::Working {
+            self.last_activity = Some(std::time::Instant::now());
+        }
+        if resolved == AgentStatus::Done {
+            if !matches!(previous, AgentStatus::Working | AgentStatus::NeedsInput) {
+                return None;
+            }
+            self.submitted = false;
+            self.last_activity = None;
+        }
         if resolved == previous {
+            self.text_tail.clear();
             return None;
         }
         self.status = resolved;
@@ -433,6 +549,7 @@ mod tests {
         let mut tracker =
             AgentStatusTracker::from_preset(Some(&claude), "Claude Code".into()).expect("tracker");
 
+        tracker.observe_input(b"fix it\r");
         // Braille spinner title -> Working
         let t1 = tracker
             .ingest_bytes(b"\x1b]0;\xe2\xa0\x8b Thinking on task\x07")
@@ -476,8 +593,10 @@ mod tests {
             .find(|p| p.id == "antigravity")
             .expect("antigravity preset");
         let mut tracker =
-            AgentStatusTracker::from_preset(Some(&antigravity), "Antigravity CLI".into()).expect("tracker");
+            AgentStatusTracker::from_preset(Some(&antigravity), "Antigravity CLI".into())
+                .expect("tracker");
 
+        tracker.submit_prompt();
         let t1 = tracker
             .ingest_bytes("✦ Working\n".as_bytes())
             .expect("working");
@@ -519,6 +638,7 @@ mod tests {
         let mut tracker =
             AgentStatusTracker::from_preset(Some(&claude), "Claude Code".into()).expect("tracker");
 
+        tracker.submit_prompt();
         assert_eq!(
             tracker
                 .ingest_bytes(b"Thinking...\nAllow tool? [y/n]: ")
@@ -535,6 +655,51 @@ mod tests {
         );
         // Trailing CSI/newline redraw must not re-match the old "Allow tool?" line.
         assert!(tracker.ingest_bytes(b"\x1b[?25h\r\n").is_none());
+    }
+
+    #[test]
+    fn startup_and_redraws_are_silent_until_a_real_turn() {
+        let preset = builtin_presets()
+            .into_iter()
+            .find(|p| p.id == "codex")
+            .unwrap();
+        let mut tracker = AgentStatusTracker::from_preset(Some(&preset), "Codex".into()).unwrap();
+        tracker.observe_input(b"\x1b[10;52R\x1b[I\r");
+        for frame in [
+            "OpenAI Codex\nWorking directory",
+            "\x1b]0;Working\x07",
+            "\x1b]9;ready\x07",
+            "›",
+        ] {
+            assert!(tracker.ingest_bytes(frame.as_bytes()).is_none());
+        }
+        tracker.observe_input(b"\x1b[200~hello\nthere\x1b[201~");
+        assert!(tracker.ingest_bytes(b"Working").is_none());
+        tracker.observe_input(b"\r");
+        assert!(tracker.ingest_bytes(b"echoed prompt").is_none());
+        assert_eq!(
+            tracker
+                .ingest_bytes(b"Working (esc to interrupt)")
+                .unwrap()
+                .current,
+            AgentStatus::Working
+        );
+        assert!(tracker
+            .ingest_bytes("\n›\n".as_bytes())
+            .unwrap()
+            .should_notify());
+        assert!(tracker.ingest_bytes(b"\x1b]9;Done\x07Working").is_none());
+        tracker.observe_input(b"second\r");
+        assert_eq!(
+            tracker.ingest_bytes(b"Working").unwrap().current,
+            AgentStatus::Working
+        );
+        tracker.observe_input(b"\x03");
+        assert!(!tracker
+            .ingest_bytes(b"\x1b]9;Done\x07")
+            .unwrap()
+            .should_notify());
+        assert_eq!(tracker.current_status(), AgentStatus::Idle);
     }
 
     proptest! {

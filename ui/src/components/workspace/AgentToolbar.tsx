@@ -145,16 +145,10 @@ export function AgentToolbar(): React.JSX.Element | null {
                     size={14}
                   />
                 )}
-                {liveStatus ? (
+                {liveStatus === 'needs-input' ? (
                   <span
                     aria-hidden
-                    className={cn(
-                      'absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-1 ring-background',
-                      liveStatus === 'working' && 'bg-agent-working animate-pulse',
-                      liveStatus === 'needs-input' && 'bg-agent-question',
-                      liveStatus === 'done' && 'bg-status-success',
-                      liveStatus === 'idle' && 'bg-muted-foreground'
-                    )}
+                    className="absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-1 ring-background bg-agent-question"
                   />
                 ) : null}
               </span>

@@ -3,7 +3,7 @@ import { ArrowDown, Check, Copy } from 'lucide-react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
-export type Message = { role: 'user' | 'assistant'; content: string; label: string; modelKey: string };
+export type Message = { role: 'user' | 'assistant'; content: string; expanded?: string; label: string; modelKey: string };
 
 function CopyText({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);

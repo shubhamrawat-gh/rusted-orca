@@ -377,7 +377,6 @@ export function WorktreeSidebar(): React.JSX.Element | null {
               const agentStatus = chatWorking && agentState !== 'needs-input' ? 'working' : agentState;
               const statusLabel = agentStatus === 'needs-input' ? 'Needs input'
                 : agentStatus === 'working' ? 'Working'
-                : agentStatus === 'done' ? 'Completed'
                 : wt.branch && wt.branch !== wt.label && wt.label !== wt.branch + ' (main)' ? wt.branch
                 : wt.status.dirty ? 'Modified' : wt.is_main ? 'Main worktree' : 'Worktree';
               const last = rows[vRow.index + 1]?.kind !== 'worktree';
@@ -421,7 +420,7 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                       >
                         {/* Leading status slot + unread dot */}
                         <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
-                          {agentStatus && agentStatus !== 'idle' && agentStatus !== 'exited' ? (
+                          {agentStatus === 'working' || agentStatus === 'needs-input' ? (
                             <AgentStatusGlyph status={agentStatus} />
                           ) : row.project.kind === 'folder' ? (
                             <Folder className="size-4 text-worktree-sidebar-foreground/75" />
@@ -597,18 +596,13 @@ export function WorktreeSidebar(): React.JSX.Element | null {
                                             name={sess.title}
                                             size={14}
                                           />
-                                          {st === 'working' ||
-                                          st === 'needs-input' ||
-                                          st === 'done' ||
-                                          st === 'exited' ? (
+                                          {st === 'needs-input' || st === 'exited' ? (
                                             <span
                                               aria-hidden
                                               className={cn(
                                                 'pointer-events-none absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-1 ring-worktree-sidebar',
-                                                st === 'working' && 'bg-agent-working motion-safe:animate-pulse',
                                                 st === 'needs-input' &&
-                                                  'bg-agent-question motion-safe:animate-pulse',
-                                                st === 'done' && 'bg-status-success',
+                                                  'bg-agent-question',
                                                 st === 'exited' && 'bg-destructive'
                                               )}
                                             />

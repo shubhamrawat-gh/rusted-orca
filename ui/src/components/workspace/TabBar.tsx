@@ -134,20 +134,15 @@ export function TabBar({
                 {tabPreset ? (
                   <span className="relative inline-flex shrink-0 items-center justify-center">
                     <AgentPresetIcon presetId={tabPreset} size={14} />
-                    {st === 'working' || st === 'needs-input' || st === 'done' ? (
+                    {st === 'needs-input' ? (
                       <span
                         aria-hidden
-                        className={cn(
-                          'absolute -right-0.5 -bottom-0.5 size-[6px] rounded-full ring-1 ring-tab-bar',
-                          st === 'working' && 'bg-agent-working animate-pulse',
-                          st === 'needs-input' && 'bg-agent-question',
-                          st === 'done' && 'bg-status-success'
-                        )}
+                        className="absolute -right-0.5 -bottom-0.5 size-[6px] rounded-full ring-1 ring-tab-bar bg-agent-question"
                       />
                     ) : null}
                   </span>
                 ) : (
-                  <AgentStatusGlyph status={st} className="shrink-0" />
+                  <AgentStatusGlyph status={st === 'done' ? 'idle' : st} className="shrink-0"  />
                 )}
                 <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
                 <button
@@ -179,7 +174,6 @@ export function TabBar({
                 aria-pressed={current === chat.id} title={chat.title}>
                 <KeelMark className="size-4" />
                 <span className="truncate font-medium">{chat.title}</span>
-                {chat.running && <span title="Working" className="size-1.5 shrink-0 rounded-full bg-agent-working motion-safe:animate-pulse" />}
               </button>
               <button aria-label="Close chat" onClick={() => closeChat(chat.id)} className="cursor-pointer rounded p-1 hover:bg-foreground/10"><X className="size-3" /></button>
             </div>

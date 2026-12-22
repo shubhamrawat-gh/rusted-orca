@@ -257,3 +257,11 @@
 @keyframes kc-tide { to { background-position: 100% 50%; } }
 @keyframes kc-meter { from { transform: scaleY(.3); } to { transform: scaleY(1); } }
 @keyframes kc-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }
+
+.kc-suggestions[data-kind=commands] { scrollbar-width: thin; overscroll-behavior: contain; border-radius: 13px; }
+.kc-chat .kc-suggestions[data-kind=commands] button { gap: 12px; text-align: left; }
+.kc-suggestions[data-kind=commands] button > span { flex: none; max-width: 45%; font-weight: 550; }
+.kc-suggestions[data-kind=commands] small { margin-left: 0; font-weight: 400; }
+.kc-suggestions kbd { margin-left: auto; font: 11px var(--font-sans); color: var(--muted-foreground); visibility: hidden; }
+.kc-suggestions [data-active=true] kbd { visibility: visible; }
+@container (max-width: 380px) { .kc-suggestions kbd { display: none; } }

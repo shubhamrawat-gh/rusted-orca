@@ -22,6 +22,9 @@ try {
         if (command === 'list_worktree_files') return [{ path: 'src/main.rs', size: 64, is_dir: false }];
         if (command === 'read_worktree_file') return { content: 'fn main() {}', size: 12 };
         if (!command.startsWith('chat_')) throw Error('No desktop service in browser test');
+        if (command === 'chat_commands') return [
+          { name: 'check-files', description: 'Review files', template: 'Check $1 against $2' }
+        ];
         if (command === 'chat_catalog') return [{
           id: 'deepinfra', name: 'Deep Infra', url: 'https://api.deepinfra.com/v1/openai', ready: true
         }];
@@ -124,9 +127,38 @@ try {
   await page.locator('.kc-suggestions button').first().waitFor();
   await message.press('Enter');
   await page.getByTitle('Remove src/main.rs').click();
+  await message.fill('Look at /src');
+  assert.equal(await page.locator('.kc-suggestions').count(), 0);
+  await message.fill('/');
+  await page.getByText('/model', { exact: true }).waitFor();
+  assert.equal(await page.locator('.kc-suggestions svg').count(), 0);
+  if (process.env.KEEL_QA_DIR) await page.locator('.kc-suggestions').screenshot({ path: process.env.KEEL_QA_DIR + '/slash018.png' });
+  await message.fill('/mdl-unknown');
+  await message.press('Enter');
+  await page.getByText(/Unknown command/).waitFor();
+  await message.fill('/model');
+  await message.press('Enter');
+  await page.getByLabel('Search models').waitFor();
+  await page.keyboard.press('Escape');
+  await message.fill('/undo');
+  await message.press('Enter');
+  assert.equal(await message.inputValue(), 'Show me a table');
+  await message.fill('/redo');
+  await message.press('Enter');
+  await page.getByText('Last paragraph.').waitFor();
+  await message.fill('/check-f');
+  await message.press('Tab');
+  assert.equal(await message.inputValue(), '/check-files ');
+  await message.fill('/check-files ui engine');
+  await message.press('Enter');
+  await page.waitForFunction(() => window.turn.messages.at(-1).content === 'Check ui against engine');
+  await page.evaluate(() => { window.delta('Reviewed.'); window.finish(); });
+  await button('Stop reply').waitFor({ state: 'hidden' });
   await message.fill('/sum');
   await message.press('Enter');
-  assert.equal(await message.inputValue(), 'Summarize the conversation so far.');
+  await page.waitForFunction(() => window.turn.messages.at(-1).content === 'Summarize the conversation so far.');
+  await page.evaluate(() => { window.delta('Summary.'); window.finish(); });
+  await button('Stop reply').waitFor({ state: 'hidden' });
   await button('Add context').click();
   await message.press('Escape');
   await page.locator('.kc-composer input[type=file]').setInputFiles({

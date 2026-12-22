@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { AtSign, FileText, Mic, Paperclip, Plus, Settings2, Slash, X } from 'lucide-react';
+import { AtSign, FileText, Mic, Paperclip, Plus, Settings2, X } from 'lucide-react';
+import { matchCommands, type Command } from './chatCommands';
 import { PromptLight } from './PromptLight';
 import { engineClient } from '../../engine/client';
 import type { FileTreeEntry } from '../../lib/types';
@@ -12,16 +13,10 @@ type Props = {
   draft: string; edit: (draft: string) => void;
   files: Attachment[]; attach: (files: Attachment[]) => void;
   error: (text: string) => void;
-  providers: () => void; submit: () => void; stop: () => void;
+  commands: Command[];
+  providers: () => void; submit: (value?: string) => void; stop: () => void;
   children: ReactNode;
 };
-const commands = [
-  ['/summarize', 'Summarize the conversation so far.'],
-  ['/explain', 'Explain how this works in plain language: '],
-  ['/review', 'Review this code for bugs and suggest fixes: '],
-  ['/compare', 'Compare these options and explain the tradeoffs: '],
-  ['/tasks', 'Turn this into a prioritized task list: '],
-];
 type Speech = {
   start(): void; abort(): void; stop(): void;
   onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
@@ -29,7 +24,7 @@ type Speech = {
 };
 type Action = { name: string; hint?: string; icon: ReactNode; run: () => void };
 
-export function PromptBar({ high, input, workspaceId, open, running, draft, edit, files, attach, error,
+export function PromptBar({ commands, high, input, workspaceId, open, running, draft, edit, files, attach, error,
   providers, submit, stop, children }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const sendIcon = useRef<SVGSVGElement>(null);
@@ -53,7 +48,8 @@ export function PromptBar({ high, input, workspaceId, open, running, draft, edit
   const [entries, setEntries] = useState<FileTreeEntry[] | null>(null);
   const [highlight, setHighlight] = useState(0);
   const token = /(?:^|\s)([@/])([^\s]*)$/.exec(draft);
-  const query = token?.[2].toLowerCase() ?? '';
+  const inline = /^\/[\w-]*$/.test(draft);
+  const query = menu === 'commands' ? (inline ? draft.slice(1) : '') : token?.[2].toLowerCase() ?? '';
   const prefix = token ? draft.slice(0, -query.length - 1) : draft;
   const locked = running || busy || listening;
   const limit = 32 * 1024;
@@ -83,8 +79,8 @@ export function PromptBar({ high, input, workspaceId, open, running, draft, edit
 
   function change(value: string) {
     edit(value);
-    const match = /(?:^|\s)([@/])[\w./-]*$/.exec(value);
-    setMenu(match?.[1] === '/' ? 'commands' : match && workspaceId ? 'files' : null);
+    const match = /(?:^|\s)@[\w./-]*$/.test(value);
+    setMenu(/^\/[\w-]*$/.test(value) ? 'commands' : match && workspaceId ? 'files' : null);
     setHighlight(0);
   }
   function insert(value: string) {
@@ -125,8 +121,21 @@ export function PromptBar({ high, input, workspaceId, open, running, draft, edit
     catch { fallback(); }
   }
 
-  const actions: Action[] = menu === 'commands' ? commands.filter(([name]) => name.includes(query))
-    .map(([name, hint]) => ({ name, hint, icon: <Slash />, run: () => insert(prefix + hint) }))
+  const actions: Action[] = menu === 'commands' ? matchCommands(commands, query)
+    .map(command => ({
+      name: '/' + command.name,
+      hint: command.description || 'Project command',
+      icon: null,
+      run: () => {
+        setMenu(null);
+        const name = '/' + command.name;
+        if (command.project || command.arguments || (command.template && command.template.includes('$ARGUMENTS'))) {
+          insert(name + ' ' + (inline ? '' : draft.trim()));
+          return;
+        }
+        submit(name);
+      },
+    }))
     : menu === 'files' ? (entries ?? []).filter(f => f.path.toLowerCase().includes(query)).slice(0, 7)
       .map(f => ({ name: f.path, icon: <FileText />, run: () => void add(f.path, async () => {
         const doc = await engineClient.readWorktreeFile(workspaceId!, f.path);
@@ -135,10 +144,23 @@ export function PromptBar({ high, input, workspaceId, open, running, draft, edit
     : [
       { name: 'Attach text file', hint: 'Up to 32 KB', icon: <Paperclip />, run: () => { setMenu(null); browse.current?.click(); } },
       ...(workspaceId ? [{ name: 'Project files', hint: '@', icon: <AtSign />, run: () => change(draft.trimEnd() + (draft.trim() ? ' @' : '@')) }] : []),
-      { name: 'Commands', hint: '/', icon: <Slash />, run: () => change(draft.trimEnd() + (draft.trim() ? ' /' : '/')) },
+      { name: 'Commands', hint: '/', icon: <span>/</span>, run: () => {
+        if (!draft.trim()) edit('/');
+        setHighlight(0);
+        setMenu('commands');
+        input.current?.focus();
+      } },
       { name: 'Providers', icon: <Settings2 />, run: () => { setMenu(null); providers(); } }
     ];
   const cursor = Math.min(highlight, Math.max(0, actions.length - 1));
+  function accept() {
+    if (menu === 'commands' && actions[cursor]) actions[cursor].run();
+    else { setMenu(null); submit(); }
+  }
+  useEffect(() => {
+    const list = root.current?.querySelector('.kc-suggestions');
+    if (list) list.scrollTop = 0;
+  }, [menu, query]);
   return <div className="kc-composer" onClick={e => {
     if (e.target === e.currentTarget) input.current?.focus();
   }} ref={root} data-running={running}
@@ -152,14 +174,15 @@ export function PromptBar({ high, input, workspaceId, open, running, draft, edit
       e.currentTarget.value = '';
       if (file) void add(file.name, () => file.size > limit ? Promise.reject() : file.text(), false);
     }} />
-    {menu && <div className="kc-suggestions" key={menu} aria-label="Prompt suggestions">
+    {menu && <div className="kc-suggestions" data-kind={menu} key={menu} aria-label="Prompt suggestions">
       {actions.length > 0 ? <>
         <div className="kc-cursor" style={{ transform: 'translateY(' + cursor * 38 + 'px)' }} />
         {actions.map((action, index) => <button key={action.name} type="button"
-          onMouseEnter={() => setHighlight(index)} onMouseDown={e => e.preventDefault()}
+          data-active={index === cursor} onPointerMove={() => setHighlight(index)} onMouseDown={e => e.preventDefault()}
           onClick={action.run}>
           {action.icon}<span className="truncate">{action.name}</span>
           {action.hint && <small className="truncate">{action.hint}</small>}
+          {menu === 'commands' && <kbd aria-hidden="true">Enter</kbd>}
         </button>)}
       </> : <p>{menu === 'files' && !entries ? 'Looking up files…' : 'No matches'}</p>}
     </div>}
@@ -202,7 +225,7 @@ export function PromptBar({ high, input, workspaceId, open, running, draft, edit
         {listening ? <span className="kc-eq"><i /><i /><i /></span> : <Mic />}
       </button>
       <button className="kc-cta" aria-label={running ? 'Stop reply' : 'Send message'}
-        disabled={!running && ((!draft.trim() && !files.length) || locked)} onClick={() => { setMenu(null); if (running) stop(); else submit(); }}>
+        disabled={!running && ((!draft.trim() && !files.length) || locked)} onMouseDown={e => e.preventDefault()} onClick={() => { if (running) stop(); else accept(); }}>
         <svg ref={sendIcon} viewBox="0 0 20 20" aria-hidden="true"><path /></svg>
       </button>
     </div>

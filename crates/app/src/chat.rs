@@ -49,6 +49,59 @@ fn service(id: String, name: String, connection: &Connection) -> Service {
     }
 }
 
+#[derive(Serialize)]
+pub struct ProjectCommand {
+    name: String,
+    description: String,
+    template: String,
+}
+
+#[tauri::command]
+pub async fn chat_commands(
+    state: State<'_, super::AppState>,
+    worktree_id: String,
+) -> Result<Vec<ProjectCommand>, String> {
+    let engine = state.engine.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut result = Vec::new();
+        for folder in [".keel/commands", ".opencode/commands", ".opencode/command"] {
+            let Ok(entries) = engine.list_dir(&worktree_id, folder) else {
+                continue;
+            };
+            for entry in entries {
+                if result.len() >= 100 {
+                    return result;
+                }
+                if entry.is_dir || entry.size > 16 * 1024 {
+                    continue;
+                }
+                let Some(name) = entry.name.strip_suffix(".md") else {
+                    continue;
+                };
+                if !super::slash::valid_name(name) {
+                    continue;
+                }
+                let Ok(file) = engine.read_file(&worktree_id, &entry.path) else {
+                    continue;
+                };
+                if file.is_binary || file.truncated || file.size > 16 * 1024 {
+                    continue;
+                }
+                if let Some((description, template)) = super::slash::parse(&file.content) {
+                    result.push(ProjectCommand {
+                        name: name.to_ascii_lowercase(),
+                        description,
+                        template,
+                    });
+                }
+            }
+        }
+        result
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn chat_catalog() -> Result<Vec<Service>, String> {
     tokio::task::spawn_blocking(|| {

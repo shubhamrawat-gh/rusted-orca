@@ -4,6 +4,7 @@
 mod branch_menu;
 mod chat;
 mod chat_context;
+mod slash;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -1103,6 +1104,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             chat::chat_catalog,
+            chat::chat_commands,
             chat::chat_models,
             chat::chat_credentials,
             branch_menu_layout,
