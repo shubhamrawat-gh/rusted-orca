@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ellipsis } from 'lucide-react';
 import { engineClient } from '../../engine/client';
 import { cn } from '../../lib/cn';
 import { useAppStore } from '../../store/useAppStore';
@@ -98,7 +98,9 @@ export function TitlebarLeftControls({
       )}
     >
       <div data-tauri-drag-region className="flex h-full items-center pl-2.5">
-        <KeelTitlebarGlyph className="mr-1.5 size-[18px] shrink-0" />
+        <KeelTitlebarGlyph className="size-[18px] shrink-0" />
+        {!floating && <button className="sidebar-toggle sidebar-toggle-compact" title="Settings" aria-label="Workspace settings"
+          onClick={() => useAppStore.getState().openSettings()}><Ellipsis className="size-3.5" /></button>}
         <button
           type="button"
           className="sidebar-toggle"

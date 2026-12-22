@@ -71,7 +71,7 @@ export interface SessionLaunchMeta {
 }
 
 export type CenterMode = 'terminals' | 'editor' | 'diff' | 'chat';
-export type InspectorTab = 'git' | 'files';
+export type InspectorTab = 'git' | 'files' | 'locks';
 
 export interface FanOutWorkspaceView {
   id: string;
@@ -195,7 +195,7 @@ function loadUiPrefs(): PersistedUiPrefs {
         sidebarWidth: Math.min(500, Math.max(220, p.sidebarWidth ?? 270)),
         rightSidebarOpen: p.rightSidebarOpen ?? true,
         rightSidebarWidth: Math.min(640, Math.max(220, p.rightSidebarWidth ?? 340)),
-        inspectorTab: p.inspectorTab === 'files' ? 'files' : 'git'
+        inspectorTab: p.inspectorTab === 'locks' || p.inspectorTab === 'git' ? p.inspectorTab : 'files'
       };
     }
   } catch {
@@ -206,7 +206,7 @@ function loadUiPrefs(): PersistedUiPrefs {
     sidebarWidth: 270,
     rightSidebarOpen: true,
     rightSidebarWidth: 340,
-    inspectorTab: 'git'
+    inspectorTab: 'files'
   };
 }
 
@@ -288,9 +288,9 @@ export interface AppState {
   activeView: 'terminal' | 'settings';
   settingsActiveSection: string;
   centerMode: CenterMode;
-  chats: { id: string; workspace: string; title: string; running: boolean }[];
+  chats: { native?: boolean; id: string; workspace: string; title: string; running: boolean }[];
   activeChat: string | null;
-  openChat: (id?: string) => void;
+  openChat: (id?: string, native?: boolean) => void;
   closeChat: (id: string) => void;
   sidebarOpen: boolean;
   sidebarWidth: number;
@@ -506,9 +506,9 @@ export const useAppStore = create<AppState>((set, get) => {
     centerMode: 'terminals',
     chats: [],
     activeChat: null,
-    openChat: (id) => {
+    openChat: (id, native = false) => {
       const workspace = get().activeWorktreeId ?? 'default';
-      const chat = { id: crypto.randomUUID(), workspace, title: 'Keel Chat', running: false };
+      const chat = { id: crypto.randomUUID(), workspace, native, title: native ? 'Codex' : 'Keel Chat', running: false };
       set(s => ({
         chats: id ? s.chats : [...s.chats, chat],
         activeChat: id ?? chat.id, centerMode: 'chat', showFanOutActive: false

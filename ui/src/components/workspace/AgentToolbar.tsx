@@ -181,13 +181,18 @@ export function AgentToolbar(): React.JSX.Element | null {
                 >
                   {!missing ? (
                     <>
+                      {preset.id === 'codex' && <DropdownMenu.Item
+                        onSelect={() => useAppStore.getState().openChat(undefined, true)}
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent focus:bg-accent">
+                        <MessageSquarePlus className="size-3.5 text-muted-foreground" /> Native Chat
+                      </DropdownMenu.Item>}
                       <DropdownMenu.Item
                         onSelect={() => launchPreset(preset)}
                         className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2.5 py-1.5 outline-none hover:bg-accent"
                       >
                         <span className="inline-flex items-center gap-2">
                           <Play className="size-3.5 text-muted-foreground" />
-                          Open in New Tab
+                          {preset.id === 'codex' ? 'Terminal Mode' : 'Open in New Tab'}
                         </span>
                         {shortcutHint ? (
                           <span className="font-mono text-[10px] text-muted-foreground">

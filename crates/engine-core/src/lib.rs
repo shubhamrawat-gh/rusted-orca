@@ -106,7 +106,7 @@ struct EngineInner {
     watcher: watcher::ActiveWorktreeWatcher,
     _config_watcher: Option<Debouncer<RecommendedWatcher>>,
     file_locks: Arc<file_locks::FileLocks>,
-    file_index_cache: Mutex<HashMap<String, Vec<FileTreeEntry>>>,
+    file_index_cache: Mutex<HashMap<String, Arc<Vec<FileTreeEntry>>>>,
     events_tx: broadcast::Sender<EngineEvent>,
     sys: Mutex<System>,
     pid: Pid,
@@ -776,7 +776,7 @@ impl Engine {
         Ok(())
     }
 
-    fn worktree_path_by_id(&self, worktree_id: &str) -> Result<PathBuf, EngineError> {
+    pub fn worktree_path_by_id(&self, worktree_id: &str) -> Result<PathBuf, EngineError> {
         let meta = self
             .inner
             .store
@@ -952,7 +952,7 @@ impl Engine {
             self.inner
                 .file_index_cache
                 .lock()
-                .insert(worktree_id.to_string(), entries.clone());
+                .insert(worktree_id.to_string(), Arc::new(entries.clone()));
         }
         Ok(entries)
     }
@@ -979,7 +979,7 @@ impl Engine {
             Some(list) => list,
             None => {
                 let wt_path = self.worktree_path_by_id(worktree_id)?;
-                let fresh = files::list_worktree_files_flat(&wt_path, 20_000)?;
+                let fresh = Arc::new(files::list_worktree_files_flat(&wt_path, 20_000)?);
                 self.inner
                     .file_index_cache
                     .lock()
@@ -996,6 +996,47 @@ impl Engine {
             total_matches,
             matches,
         })
+    }
+
+    /// Local literal search. No watcher, persisted content index or external process.
+    pub fn search_contents(
+        &self,
+        worktree_id: &str,
+        query: &str,
+    ) -> Result<(Vec<(String, usize, String)>, bool), EngineError> {
+        let needle = query.trim().to_lowercase();
+        let mut hits = Vec::new();
+        if needle.is_empty() || needle.len() > 512 {
+            return Ok((hits, false));
+        }
+        let root = self.worktree_path_by_id(worktree_id)?;
+        let entries = files::list_worktree_files_flat(&root, 5000)?;
+        let mut limited = entries.len() >= 5000;
+        let mut budget: u64 = 32 * 1024 * 1024;
+        for entry in entries {
+            if entry.is_dir || entry.size > 512 * 1024 {
+                limited = true;
+                continue;
+            }
+            if entry.size > budget || hits.len() >= 100 {
+                limited = true;
+                break;
+            }
+            budget -= entry.size;
+            let Ok(doc) = files::read_worktree_file(&root, &entry.path) else { continue };
+            if doc.is_binary { continue; }
+            limited |= doc.truncated;
+            for (n, line) in doc.content.lines().enumerate() {
+                if line.to_lowercase().contains(&needle) {
+                    hits.push((entry.path.clone(), n + 1, line.trim().chars().take(180).collect()));
+                    if hits.len() >= 100 {
+                        limited = true;
+                        break;
+                    }
+                }
+            }
+        }
+        Ok((hits, limited))
     }
 
     pub fn read_file(
@@ -2653,6 +2694,9 @@ mod tests {
             .search_worktree_files(&main_wt.id, "NewFile", 20)
             .expect("search after write");
         assert_eq!(updated.matches[0].path, "src/NewFile.ts");
+        let (hits, limited) = engine.search_contents(&main_wt.id, "CONST X").expect("contents");
+        assert!(!limited);
+        assert_eq!(hits, vec![("src/NewFile.ts".to_owned(), 1, "export const x = 1;".to_owned())]);
     }
 
     #[tokio::test]

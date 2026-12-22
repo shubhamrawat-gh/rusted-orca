@@ -5,6 +5,8 @@ mod branch_menu;
 mod chat;
 mod chat_context;
 mod slash;
+mod codex_rpc;
+mod native_codex;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -727,6 +729,17 @@ async fn list_worktree_files(
 }
 
 #[tauri::command]
+async fn search_contents(
+    state: State<'_, AppState>,
+    worktree_id: String,
+    query: String,
+) -> Result<(Vec<(String, usize, String)>, bool), String> {
+    run_engine_blocking(state.engine.clone(), "search_contents", move |eng| {
+        eng.search_contents(&worktree_id, &query)
+    }).await
+}
+
+#[tauri::command]
 async fn search_worktree_files(
     state: State<'_, AppState>,
     worktree_id: String,
@@ -1053,6 +1066,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(chat::ActiveChats::default())
+        .manage(native_codex::Sessions::default())
         .manage(AppState {
             engine,
             attach_tasks: Mutex::new(HashMap::new()),
@@ -1110,6 +1124,8 @@ fn main() {
             branch_menu_layout,
             chat::chat_send,
             chat::chat_stop,
+            native_codex::codex_turn,
+            native_codex::codex_control,
             get_bootstrap,
             get_hud_snapshot,
             pick_project_folder,
@@ -1155,6 +1171,7 @@ fn main() {
             read_worktree_file,
             write_worktree_file,
             list_worktree_files,
+            search_contents,
             search_worktree_files,
             get_config,
             update_config,

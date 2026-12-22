@@ -14,6 +14,7 @@ try {
   page.on('pageerror', e => console.error(e.message));
   await page.goto(server.resolvedUrls.local[0]);
   const button = name => page.getByRole('button', { name, exact: true });
+  await button('Command').click();
   await button('Keel Chat').click();
   await page.evaluate(() => {
     window.__TAURI_INTERNALS__ = {

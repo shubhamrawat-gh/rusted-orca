@@ -385,20 +385,6 @@ body,
   }
 }
 
-@container (max-width: 354px) {
-  .inspector-tabs button { padding-inline: 4px; }
-}
-
-@container (max-width: 325px) {
-  .inspector-tabs button span { display: none; }
-}
-
-@container (max-width: 256px) {
-  .inspector-tabs { gap: 0; }
-  .inspector-tabs button { padding-inline: 2px; }
-  .inspector-tabs + .sidebar-toggle { padding-inline: 3px; }
-}
-
 .editor-header { container-type: inline-size; }
 @container (max-width: 460px) {
   .editor-header button[aria-label] span { display: none; }

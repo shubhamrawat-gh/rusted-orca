@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
-  FolderTree,
+  Files, LockKeyhole, Search, ListFilter,
   GitBranch,
   GitCommitHorizontal,
   ListCollapse,
@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Undo2
 } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
 import { engineClient } from '../../engine/client';
 import { cn } from '../../lib/cn';
 import type { FileTreeEntry, GitChangeKind, GitFileChange } from '../../lib/types';
@@ -292,6 +293,59 @@ function FileExplorerPanel(): React.JSX.Element {
   const [dirChildren, setDirChildren] = useState<Record<string, FileTreeEntry[]>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
+  const tree = useAppStore(s => s.worktrees.find(w => w.id === activeWorktreeId));
+  const project = useAppStore(s => s.projects.find(p => p.id === tree?.project_id));
+  const changes = useAppStore(s => s.gitDetails?.changes);
+  const decorations = React.useMemo(() => {
+    const badges = new Map<string, ReturnType<typeof changeBadge>>();
+    for (const change of changes ?? []) {
+      const parts = change.path.replaceAll('\\', '/').split('/');
+      while (parts.length) {
+        const path = parts.join('/');
+        const badge = changeBadge(change.kind);
+        badges.set(path, badges.has(path) && badges.get(path)?.letter !== badge.letter ? changeBadge('modified') : badge);
+        parts.pop();
+      }
+    }
+    return badges;
+  }, [changes]);
+  const [mode, setMode] = useState<'Names' | 'Contents'>('Names');
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<[string, number, string][]>([]);
+  const [status, setStatus] = useState('');
+  const search = query.trim();
+  useEffect(() => {
+    setResults([]);
+    setStatus('');
+    if (!activeWorktreeId || !search) return;
+    if (mode === 'Contents' && search.length < 2) {
+      setStatus('Enter at least two characters');
+      return;
+    }
+    let cancelled = false;
+    setStatus('Searching…');
+    const timer = setTimeout(async () => {
+      try {
+        let rows: [string, number, string][];
+        let limited: boolean;
+        if (mode === 'Names') {
+          const found = await engineClient.searchWorktreeFiles(activeWorktreeId, search, 100);
+          rows = found.matches.map(m => [m.path, found.target.line ?? 0, '']);
+          limited = found.total_matches > rows.length;
+        } else {
+          [rows, limited] = await invoke('search_contents', { worktreeId: activeWorktreeId, query: search });
+        }
+        if (!cancelled) {
+          setResults(rows);
+          setStatus(limited ? 'Partial results · search limit reached' : rows.length ? '' : 'No matches');
+        }
+      } catch (e) {
+        if (!cancelled) setStatus(String(e));
+      }
+    }, mode === 'Names' ? 120 : 400);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [search, mode, activeWorktreeId, refreshSignal]);
+
   const loadDir = async (relDir: string) => {
     if (!activeWorktreeId) return;
     try {
@@ -334,6 +388,7 @@ function FileExplorerPanel(): React.JSX.Element {
   const renderNodes = (relDir: string, depth: number): React.ReactNode => {
     const list = dirChildren[relDir] ?? [];
     return list.map((entry) => {
+      const badge = decorations.get(entry.path.replaceAll('\\', '/'));
       const isExp = expanded.has(entry.path);
       const isSelected = activeFilePath === entry.path;
       return (
@@ -366,7 +421,8 @@ function FileExplorerPanel(): React.JSX.Element {
               <span className="w-3 shrink-0" />
             )}
             <FileTypeIcon path={entry.path} isDir={entry.is_dir} isOpen={isExp} className="size-3.5 shrink-0" />
-            <span className="flex-1 truncate">{entry.name}</span>
+            <span className={cn("flex-1 truncate", badge?.color)}>{entry.name}</span>
+            {badge && <span className={cn('text-[10px] font-semibold', badge.color)}>{badge.letter}</span>}
             {!entry.is_dir && <FileLockButton path={entry.path} />}
           </div>
           {entry.is_dir && isExp ? renderNodes(entry.path, depth + 1) : null}
@@ -377,9 +433,8 @@ function FileExplorerPanel(): React.JSX.Element {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <ProjectLocks />
       <div className="flex h-8 shrink-0 items-center justify-between border-b border-sidebar-border px-2.5">
-        <span className="text-xs font-medium text-muted-foreground">Files</span>
+        <span className="min-w-0 truncate text-xs font-medium" title={tree?.path}>{project?.name ?? tree?.label}</span>
         <div className="flex items-center gap-0.5">
           <button
             type="button"
@@ -400,8 +455,27 @@ function FileExplorerPanel(): React.JSX.Element {
         </div>
       </div>
 
+      <div className="space-y-2 border-b border-sidebar-border p-2.5">
+        <div className="grid grid-cols-2 rounded-lg bg-foreground/[.035] p-0.5 text-xs">
+          {(['Names', 'Contents'] as const).map(m => <button key={m} aria-pressed={mode === m}
+            onClick={() => setMode(m)} className="cursor-pointer rounded-md py-1 text-muted-foreground hover:text-foreground aria-pressed:bg-sidebar-accent aria-pressed:font-medium aria-pressed:text-foreground">{m}</button>)}
+        </div>
+        <label className="flex items-center gap-1.5 rounded-lg border border-input bg-foreground/[.035] px-2 focus-within:border-ring">
+          <ListFilter className="size-3.5 text-muted-foreground" />
+          <input type="search" className="h-7 min-w-0 flex-1 bg-transparent text-xs outline-none" placeholder={mode === 'Names' ? 'Find files' : 'Search contents'}
+            value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setQuery(''); }} />
+        </label>
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto py-1 scrollbar-sleek">
-        {renderNodes('', 0)}
+        {search ? <>
+          {status && <p role="status" className="p-2 text-xs text-muted-foreground">{status}</p>}
+          {results.map(([path, line, snippet]) => <button key={path + ':' + line} title={path}
+            onClick={() => void openWorktreeFile(path, line || null)}
+            className="block w-full cursor-pointer truncate px-3 py-1.5 text-left text-xs hover:bg-sidebar-accent">
+            {path}{line ? ':' + line : ''}
+            {snippet && <span className="block truncate text-muted-foreground">{snippet}</span>}
+          </button>)}
+        </> : renderNodes('', 0)}
       </div>
     </div>
   );
@@ -453,57 +527,21 @@ export function RightSidebar(): React.JSX.Element | null {
       />
       <div className="pointer-events-none absolute -left-px top-0 z-20 h-full w-px bg-transparent transition-colors peer-hover:bg-ring/50" />
 
-      {/* Top 36px activity bar aligned with tab strip + window controls clearance */}
-      <div
-        data-tauri-drag-region
-        className="flex h-[var(--app-header-height)] min-h-[36px] shrink-0 items-center border-b border-border bg-sidebar pl-2"
-      >
-        <div className="inspector-tabs flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-          <button
-            type="button"
-            aria-label="Changes"
-            aria-pressed={inspectorTab === 'git'}
-            title="Changes"
-            onClick={() => setInspectorTab('git')}
-            className={cn(
-              'relative inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition-colors',
-              inspectorTab === 'git'
-                ? 'bg-sidebar-accent text-foreground'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            <GitBranch className="size-3" />
-            <span>Changes</span>
-            {changesCount > 0 ? (
-              <span className="rounded-full bg-foreground/10 px-1 text-[10px] tabular-nums">
-                {changesCount}
-              </span>
-            ) : null}
-          </button>
-
-          <button
-            type="button"
-            aria-label="Files"
-            aria-pressed={inspectorTab === 'files'}
-            title="Files"
-            onClick={() => setInspectorTab('files')}
-            className={cn(
-              'inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition-colors',
-              inspectorTab === 'files'
-                ? 'bg-sidebar-accent text-foreground'
-                : 'text-muted-foreground hover:text-foreground'
-            )}
-          >
-            <FolderTree className="size-3" />
-            <span>Files</span>
-          </button>
-        </div>
-
+      <div data-tauri-drag-region className="flex h-[var(--app-header-height)] min-h-[36px] shrink-0 items-center justify-end border-b border-border">
         <RightSidebarToggle className="mr-1 shrink-0 px-1.5" />
         <div className="window-controls-titlebar-spacer" />
       </div>
-
-      {inspectorTab === 'git' ? <SourceControlPanel /> : <FileExplorerPanel key={activeWorktreeId} />}
+      <div className="flex h-10 shrink-0 items-stretch gap-1 border-b border-sidebar-border px-2">
+        {([['files', 'Files', Files], ['quick', 'Quick open', Search], ['git', 'Changes', GitBranch], ['locks', 'File locks', LockKeyhole]] as const)
+          .map(([key, label, Icon]) => <button key={key} aria-label={label} title={label}
+            aria-pressed={key === 'quick' ? undefined : inspectorTab === key}
+            onClick={() => key === 'quick' ? useAppStore.getState().openModal('quick-open') : setInspectorTab(key)}
+            className="relative flex min-w-8 cursor-pointer items-center justify-center gap-1 border-b-2 border-transparent px-1 text-muted-foreground hover:text-foreground aria-pressed:border-foreground/75 aria-pressed:text-foreground">
+            <Icon className="size-4" />
+            {key === 'git' && changesCount > 0 && <span className="text-[10px] tabular-nums">{changesCount}</span>}
+          </button>)}
+      </div>
+      {inspectorTab === 'locks' ? <ProjectLocks /> : inspectorTab === 'git' ? <SourceControlPanel /> : <FileExplorerPanel key={activeWorktreeId} />}
     </aside>
   );
 }

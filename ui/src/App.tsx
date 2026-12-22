@@ -8,7 +8,6 @@ import { RightSidebarToggle, TitlebarLeftControls, WindowControls } from './comp
 import { WorktreeSidebar } from './components/sidebar/WorktreeSidebar';
 import { TabBar } from './components/workspace/TabBar';
 import { KeelChat } from './components/workspace/KeelChat';
-import { AgentToolbar } from './components/workspace/AgentToolbar';
 import { SplitTree } from './components/workspace/SplitTree';
 import { TerminalDiagnosticsModal } from './components/modals/TerminalDiagnosticsModal';
 import { Landing } from './components/workspace/Landing';
@@ -28,6 +27,8 @@ const LazySettingsView = React.lazy(() =>
   import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
 
+const NativeCodex = React.lazy(() => import('./components/workspace/NativeCodex'));
+
 export function App(): React.JSX.Element {
   const bootstrap = useAppStore((s) => s.bootstrap);
   const refreshHud = useAppStore((s) => s.refreshHud);
@@ -38,7 +39,6 @@ export function App(): React.JSX.Element {
   const sessions = useAppStore((s) => s.sessions);
   const layoutsByWorktree = useAppStore((s) => s.layoutsByWorktree);
   const activeWorktreeId = useAppStore((s) => s.activeWorktreeId);
-  const activeProjectId = useAppStore((s) => s.activeProjectId);
   const activeView = useAppStore((s) => s.activeView);
   const chats = useAppStore(s => s.chats);
   const activeChat = useAppStore(s => s.activeChat);
@@ -390,8 +390,12 @@ export function App(): React.JSX.Element {
                     sessionsById={sessionsById}
                     zoomedPaneId={activeLayout.zoomedPaneId}
                   />
-                  <AgentToolbar />
-                  {chats.map(chat => (
+                  {chats.map(chat => chat.native ? (
+                    <Suspense key={chat.id} fallback={null}>
+                      <NativeCodex id={chat.id} workspaceId={chat.workspace}
+                        open={activeView !== 'settings' && centerMode === 'chat' && activeChat === chat.id && chat.workspace === wtKey && !showFanOutActive} />
+                    </Suspense>
+                  ) : (
                     <KeelChat key={chat.id} id={chat.id} workspaceId={chat.workspace}
                       open={activeView !== 'settings' && centerMode === 'chat' && activeChat === chat.id && chat.workspace === wtKey && !showFanOutActive} />
                   ))}

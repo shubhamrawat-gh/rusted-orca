@@ -31,6 +31,7 @@ try {
   await row.hover();
   await actions.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
   if (process.env.KEEL_QA_DIR) await sidebar.screenshot({ path: process.env.KEEL_QA_DIR + '/sidebar.png' });
+  await button('Command').click();
   await button('Keel Chat').first().click();
   const input = page.getByLabel('Message', { exact: true });
   await input.fill('Keep this draft');

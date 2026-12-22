@@ -169,7 +169,12 @@ pub fn read_worktree_file(
         )));
     }
 
-    let bytes = std::fs::read(&abs_path).map_err(|e| EngineError::InvalidPath(e.to_string()))?;
+    use std::io::Read;
+    // Read at most the display limit plus one byte to detect truncation.
+    let mut bytes = Vec::new();
+    std::fs::File::open(&abs_path)
+        .and_then(|file| file.take(MAX_EDITOR_FILE_BYTES as u64 + 1).read_to_end(&mut bytes))
+        .map_err(|e| EngineError::InvalidPath(e.to_string()))?;
     let total_size = meta.len();
     let sample_len = bytes.len().min(8192);
     if bytes[..sample_len].contains(&0) {

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Minimize2, Plus, TerminalSquare, X, Zap } from 'lucide-react';
+import { AgentToolbar } from './AgentToolbar';
+import { Play, Minimize2, Plus, TerminalSquare, X, Zap } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { cn } from '../../lib/cn';
 import { sessionAgent } from '../../lib/sessionAgent';
@@ -33,6 +34,7 @@ export function TabBar({
   sessionsById: Map<string, TerminalSessionInfo>;
   zoomedPaneId: string | null;
 }): React.JSX.Element {
+  const [commands, setCommands] = useState(false);
   const chats = useAppStore(s => s.chats);
   const current = useAppStore(s => s.centerMode === 'chat' ? s.activeChat : null);
   const workspace = useAppStore(s => s.activeWorktreeId ?? 'default');
@@ -152,16 +154,10 @@ export function TabBar({
                     e.stopPropagation();
                     void closeTab(tab.id);
                   }}
-                  className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-75 hover:bg-foreground/10 hover:opacity-100"
+                  className={cn("inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded transition-opacity group-hover:opacity-75 hover:bg-foreground/10 hover:opacity-100", isActive ? 'opacity-75' : 'opacity-0')}
                 >
                   <X className="size-3" />
                 </button>
-                {isActive ? (
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute right-0 bottom-0 left-0 h-[2px] bg-tab-active-indicator"
-                  />
-                ) : null}
               </div>
             );
           })}
@@ -169,10 +165,10 @@ export function TabBar({
           {chats.filter(c => c.workspace === workspace).map(chat => (
             <div key={chat.id} id={chat.id} data-keel-tab={chat.id}
               className={cn('group flex min-w-[144px] max-w-[300px] flex-1 basis-[200px] items-center gap-1 border-r border-border px-2 text-xs',
-                current === chat.id ? 'bg-tab-active border-b-2 border-b-tab-active-indicator text-foreground' : 'bg-tab-inactive text-muted-foreground')}>
+                current === chat.id ? 'bg-tab-active text-foreground' : 'bg-tab-inactive text-muted-foreground')}>
               <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 self-stretch" onClick={() => openChat(chat.id)}
                 aria-pressed={current === chat.id} title={chat.title}>
-                <KeelMark className="size-4" />
+                {chat.native ? <AgentPresetIcon presetId="codex" size={16} /> : <KeelMark className="size-4" />}
                 <span className="truncate font-medium">{chat.title}</span>
               </button>
               <button aria-label="Close chat" onClick={() => closeChat(chat.id)} className="cursor-pointer rounded p-1 hover:bg-foreground/10"><X className="size-3" /></button>
@@ -212,6 +208,18 @@ export function TabBar({
                       className="h-9 w-full rounded-md bg-muted/40 px-3 text-xs text-foreground outline-none placeholder:text-muted-foreground"
                     />
                   </div>
+                  {(!quickFilter || 'codex native chat'.includes(quickFilter.toLowerCase())) && catalogById.get('codex')?.installed && (
+                    <DropdownMenu.Item onSelect={() => openChat(undefined, true)}
+                      className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2.5 text-[13px] outline-none hover:bg-accent focus:bg-accent">
+                      <AgentPresetIcon presetId="codex" size={16} /> Codex Native Chat
+                    </DropdownMenu.Item>
+                  )}
+                  {(!quickFilter || 'keel chat'.includes(quickFilter.toLowerCase())) && (
+                    <DropdownMenu.Item onSelect={() => openChat()}
+                      className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2.5 text-[13px] outline-none hover:bg-accent focus:bg-accent">
+                      <KeelMark className="size-4" /> Keel Chat
+                    </DropdownMenu.Item>
+                  )}
                   <DropdownMenu.Item
                     onSelect={() => void spawnNewTab()}
                     className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-[7px] px-2.5 py-1.5 text-[13px] outline-none hover:bg-accent"
@@ -306,6 +314,11 @@ export function TabBar({
 
         {/* Right strip controls */}
         <div className="flex shrink-0 items-center gap-1 pr-1">
+          <button type="button" aria-label="Command" aria-expanded={commands}
+            onClick={() => setCommands(v => !v)}
+            className="flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground">
+            <Play className="size-3.5" />Command
+          </button>
           {zoomedPaneId ? (
             <button
               type="button"
@@ -325,6 +338,7 @@ export function TabBar({
           ) : null}
         </div>
       </div>
+      {commands && <AgentToolbar />}
     </div>
   );
 }
