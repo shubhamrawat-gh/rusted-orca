@@ -8,7 +8,8 @@
 
 <p>
   <a href="https://github.com/shubhamrawat-gh/rusted-orca/releases/download/v0.1.8/Keel_0.1.8_x64-setup.exe"><strong>Download Keel 0.1.8 for Windows x64</strong></a>
-  &nbsp;·&nbsp; <a href="https://shubhamrawat-gh.github.io/rusted-orca/download/">Download page</a>
+  &nbsp;·&nbsp; <a href="https://shubhamrawat-gh.github.io/keel-website/download/">Download page</a>
+  &nbsp; &middot; &nbsp; <a href="https://github.com/shubhamrawat-gh/keel-website">Website source</a>
   &nbsp;·&nbsp; <a href="https://github.com/shubhamrawat-gh/rusted-orca/releases/tag/v0.1.8">Release notes and SHA-256</a>
 </p>
 

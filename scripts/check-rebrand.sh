@@ -14,7 +14,7 @@ if ! command -v rg >/dev/null 2>&1; then
   exit 2
 fi
 
-if rg -i "$PATTERN" --glob '!reference/**' --glob '!website/**' --glob '!README.md' --glob '!THIRD_PARTY_NOTICES.md' --glob "!${LICENSE_FILE}" --glob '!target/**' --glob '!node_modules/**' --glob '!ui/node_modules/**' . ||
+if rg -i "$PATTERN" --glob '!reference/**' --glob '!README.md' --glob '!THIRD_PARTY_NOTICES.md' --glob "!${LICENSE_FILE}" --glob '!target/**' --glob '!node_modules/**' --glob '!ui/node_modules/**' . ||
    sed "s|/rusted-$PATTERN/|/repository/|g" README.md | rg -i "$PATTERN"; then
   echo "FAIL: found upstream branding in the application or its documentation" >&2
   exit 1
