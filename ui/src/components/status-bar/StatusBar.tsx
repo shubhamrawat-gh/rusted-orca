@@ -14,7 +14,6 @@ function formatKb(bytes: number): string {
 }
 
 export function StatusBar(): React.JSX.Element {
-  const engineOnline = useAppStore((s) => s.engineOnline);
   const hud = useAppStore((s) => s.hud);
   const theme = useAppStore((s) => s.config.theme);
   const muted = useAppStore((s) => s.config.notifications_muted);
@@ -49,15 +48,6 @@ export function StatusBar(): React.JSX.Element {
       className="flex h-6 min-h-[24px] shrink-0 items-center justify-between gap-4 border-t border-border bg-card px-3 text-xs text-muted-foreground select-none"
     >
       <div className="flex min-w-0 items-center gap-3">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-foreground/80">
-          <span
-            className={cn(
-              'size-1.5 rounded-full',
-              engineOnline ? 'bg-status-success' : 'bg-amber-500'
-            )}
-          />
-          {engineOnline ? 'Rust Engine' : 'Preview'}
-        </span>
         {activeWorktree ? (
           <span className="truncate font-mono text-[11px] text-muted-foreground">
             {activeWorktree.branch}

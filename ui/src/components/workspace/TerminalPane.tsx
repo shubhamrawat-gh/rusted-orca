@@ -649,9 +649,8 @@ export function TerminalPane({
           {showTitleHeader ? (
             <div className="flex min-w-0 flex-1 items-center gap-1.5">
               {status === 'needs-input' && <AgentStatusGlyph status={status} />}
-              <span className="truncate">{title || shell}</span>
-              <span className="rounded bg-foreground/8 px-1 py-0 text-[10px] text-muted-foreground">
-                {shell}
+              <span className="truncate" title={title && title !== shell ? `${title} · ${shell}` : shell}>
+                {title || shell}
               </span>
             </div>
           ) : (
