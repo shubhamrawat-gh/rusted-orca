@@ -5,6 +5,7 @@ import { engineClient } from '../../engine/client';
 import { cn } from '../../lib/cn';
 import type { AgentSkillStatus, ComputerUseStatus } from '../../lib/types';
 import { AgentPresetIcon } from '../icons/AgentPresetIcon';
+import { SettingsRow, SettingsSection } from './SettingsPrimitives';
 
 export function ComputerUseSettingsPane(): React.JSX.Element {
   const [status, setStatus] = useState<ComputerUseStatus | null>(null);
@@ -31,98 +32,92 @@ export function ComputerUseSettingsPane(): React.JSX.Element {
   }, []);
 
   return (
-    <div className="space-y-6">
-      {/* OS Permission & Runtime Probe */}
-      <section className="space-y-4 rounded-[10px] border border-border bg-card p-5 text-xs">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-start gap-2.5">
-            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-[15px] font-semibold text-foreground">
-                  {status?.ready ? 'Computer Use is ready.' : 'Finish setup to inspect desktop apps.'}
-                </h2>
-                {status?.ready ? (
-                  <span className="rounded-full border border-status-success/30 bg-status-success/10 px-2 py-0.5 text-[10px] font-medium text-status-success">
-                    Ready
-                  </span>
-                ) : null}
-              </div>
-              <p className="mt-0.5 text-[12px] text-muted-foreground">
-                {status?.probe_summary ??
-                  'Enables agents to inspect application UI trees and interact with visible windows.'}
-              </p>
-            </div>
-          </div>
-
+    <div className="space-y-8">
+      <SettingsSection title="Host readiness & permissions">
+        <SettingsRow
+          title={
+            <span className="inline-flex items-center gap-2">
+              <ShieldCheck className="size-4 text-muted-foreground" />
+              <span>
+                {status?.ready ? 'Computer Use is ready' : 'Finish setup to inspect desktop apps'}
+              </span>
+            </span>
+          }
+          badge={
+            status?.ready ? (
+              <span className="rounded-full bg-status-success/12 px-2 py-0.5 text-[10.5px] font-medium text-status-success">
+                Ready
+              </span>
+            ) : null
+          }
+          description={
+            status?.probe_summary ??
+            'Enables agents to inspect application UI trees and interact with visible windows.'
+          }
+        >
           <button
             type="button"
             disabled={probing}
             onClick={() => void refreshAll(true)}
-            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border px-2.5 text-xs hover:bg-accent disabled:opacity-50"
+            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-[var(--settings-border)] px-3 text-xs font-medium text-foreground transition-colors hover:bg-[var(--settings-nav-hover)] disabled:opacity-50"
           >
             <RefreshCw className={cn('size-3.5', probing && 'animate-spin')} />
             {probing ? 'Testing...' : 'Test & Refresh'}
           </button>
-        </div>
+        </SettingsRow>
 
-        <div className="divide-y divide-border rounded-lg border border-border">
-          {(status?.permissions ?? []).map((perm) => (
-            <div key={perm.id} className="flex items-center justify-between gap-4 px-3.5 py-2.5">
-              <div className="flex items-center gap-2.5">
-                {perm.id === 'accessibility' ? (
-                  <Accessibility className="size-4 text-muted-foreground" />
-                ) : (
-                  <Camera className="size-4 text-muted-foreground" />
-                )}
-                <div>
-                  <div className="font-medium text-foreground">{perm.label}</div>
-                  <div className="text-[11px] text-muted-foreground">{perm.detail}</div>
-                </div>
+        {(status?.permissions ?? []).map((perm) => (
+          <div key={perm.id} className="flex items-center justify-between gap-4 px-5 py-3.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              {perm.id === 'accessibility' ? (
+                <Accessibility className="size-4 shrink-0 text-muted-foreground" />
+              ) : (
+                <Camera className="size-4 shrink-0 text-muted-foreground" />
+              )}
+              <div className="min-w-0">
+                <div className="text-[13px] font-medium text-foreground">{perm.label}</div>
+                <div className="text-[12px] text-muted-foreground">{perm.detail}</div>
               </div>
-              <span
-                className={cn(
-                  'shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-medium',
-                  perm.status === 'granted'
-                    ? 'border-status-success/30 bg-status-success/10 text-status-success'
-                    : 'border-border bg-muted text-muted-foreground'
-                )}
-              >
-                {perm.status === 'granted'
-                  ? 'Granted'
-                  : perm.status === 'unsupported'
-                    ? 'macOS only'
-                    : 'Not enabled'}
-              </span>
             </div>
-          ))}
-        </div>
+            <span
+              className={cn(
+                'shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium',
+                perm.status === 'granted'
+                  ? 'bg-status-success/12 text-status-success'
+                  : 'bg-foreground/[0.06] text-muted-foreground'
+              )}
+            >
+              {perm.status === 'granted'
+                ? 'Granted'
+                : perm.status === 'unsupported'
+                  ? 'macOS only'
+                  : 'Not enabled'}
+            </span>
+          </div>
+        ))}
 
         {status?.platform === 'win32' ? (
-          <div className="rounded-lg border border-border/70 bg-background/40 px-3 py-2 text-[11px] text-muted-foreground">
-            Host bridge policy: <code className="font-mono text-foreground">{status.execution_policy}</code> (auto-escalates only on policy block, matching UI Automation constraints).
+          <div className="bg-[var(--settings-card-subtle)] px-5 py-3 text-[12px] text-muted-foreground">
+            Host bridge policy:{' '}
+            <code className="font-mono text-foreground">{status.execution_policy}</code>{' '}
+            (auto-escalates only on policy block, matching UI Automation constraints).
           </div>
         ) : null}
-      </section>
+      </SettingsSection>
 
-      {/* Computer Use Skill Setup */}
-      <section className="space-y-3 rounded-[10px] border border-border bg-card p-5 text-xs">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-[14px] font-semibold text-foreground">Keel Computer Use skill</h3>
-              {skill?.installed ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-status-success/30 bg-status-success/10 px-2 py-0.5 text-[10px] font-medium text-status-success">
-                  <Check className="size-3" />
-                  Installed
-                </span>
-              ) : null}
-            </div>
-            <p className="text-[12px] text-muted-foreground">
-              Installs instructions so Claude, Codex, Antigravity, Cursor, and OpenCode know how to inspect desktop apps safely.
-            </p>
-          </div>
-
+      <SettingsSection title="Keel Computer Use skill">
+        <SettingsRow
+          title="Install agent instructions"
+          badge={
+            skill?.installed ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-status-success/12 px-2 py-0.5 text-[10.5px] font-medium text-status-success">
+                <Check className="size-3" />
+                Installed
+              </span>
+            ) : null
+          }
+          description="Teaches Claude, Codex, Antigravity, Cursor, and OpenCode how to inspect desktop apps safely"
+        >
           <button
             type="button"
             disabled={installing}
@@ -136,30 +131,30 @@ export function ComputerUseSettingsPane(): React.JSX.Element {
                 setInstalling(false);
               }
             }}
-            className="h-8 shrink-0 cursor-pointer rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-50"
+            className="h-8 shrink-0 cursor-pointer rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {installing ? 'Installing...' : skill?.installed ? 'Reinstall skill' : 'Install skill'}
           </button>
-        </div>
+        </SettingsRow>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-1.5 px-5 py-4">
           {(skill?.targets ?? []).map((t) => (
             <span
               key={t.agent_id}
               className={cn(
-                'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px]',
+                'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11.5px]',
                 t.installed
-                  ? 'border-status-success/35 bg-status-success/10 text-foreground'
-                  : 'border-border bg-background/40 text-muted-foreground'
+                  ? 'border-status-success/30 bg-status-success/10 text-foreground'
+                  : 'border-[var(--settings-border)] bg-[var(--settings-card-subtle)] text-muted-foreground'
               )}
             >
               <AgentPresetIcon presetId={t.agent_id} name={t.agent_name} size={13} />
               <span>{t.agent_name}</span>
-              <span className="text-[10px] opacity-80">{t.installed ? 'Ready' : 'Missing'}</span>
+              <span className="text-[10.5px] opacity-80">{t.installed ? 'Ready' : 'Missing'}</span>
             </span>
           ))}
         </div>
-      </section>
+      </SettingsSection>
     </div>
   );
 }

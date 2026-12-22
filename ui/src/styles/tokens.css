@@ -140,6 +140,17 @@
   --notice-muted-foreground: var(--muted-foreground);
   --notice-description: color-mix(in srgb, var(--popover-foreground) 80%, transparent);
   --notice-shadow: 0 16px 40px -8px rgb(0 0 0 / 0.28), 0 3px 8px rgb(0 0 0 / 0.12);
+
+  /* Settings Surface Tokens (Light) */
+  --settings-shell: #ededf0;
+  --settings-canvas: #f7f7f8;
+  --settings-card: #ffffff;
+  --settings-card-subtle: #fafafa;
+  --settings-border: rgb(0 0 0 / 0.08);
+  --settings-divider: rgb(0 0 0 / 0.06);
+  --settings-nav-active: rgb(0 0 0 / 0.06);
+  --settings-nav-hover: rgb(0 0 0 / 0.04);
+  --settings-pick: #2563eb;
 }
 
 .dark,
@@ -242,4 +253,15 @@
   --notice-shadow:
     0 18px 48px -8px rgb(0 0 0 / 0.7), 0 4px 12px rgb(0 0 0 / 0.35),
     inset 0 1px 0 rgb(255 255 255 / 0.08);
+
+  /* Settings Surface Tokens (Dark) */
+  --settings-shell: #0a0a0b;
+  --settings-canvas: #131315;
+  --settings-card: #1b1b1e;
+  --settings-card-subtle: #161618;
+  --settings-border: rgb(255 255 255 / 0.075);
+  --settings-divider: rgb(255 255 255 / 0.06);
+  --settings-nav-active: rgb(255 255 255 / 0.09);
+  --settings-nav-hover: rgb(255 255 255 / 0.045);
+  --settings-pick: #3b82f6;
 }

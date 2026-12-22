@@ -14,6 +14,12 @@ import { engineClient } from '../../engine/client';
 import { cn } from '../../lib/cn';
 import type { AgentSkillStatus, AppConfig } from '../../lib/types';
 import { AgentPresetIcon } from '../icons/AgentPresetIcon';
+import {
+  SettingsInput,
+  SettingsRow,
+  SettingsSection,
+  SettingsSwitch
+} from './SettingsPrimitives';
 
 const USAGE_EXAMPLES = [
   {
@@ -44,10 +50,12 @@ const USAGE_EXAMPLES = [
 
 export function OrchestrationSettingsPane({
   draft,
-  setDraft
+  onUpdate,
+  onFlush
 }: {
   draft: AppConfig;
-  setDraft: React.Dispatch<React.SetStateAction<AppConfig>>;
+  onUpdate: (updater: AppConfig | ((prev: AppConfig) => AppConfig), options?: { immediate?: boolean }) => void;
+  onFlush: () => void;
 }): React.JSX.Element {
   const [skill, setSkill] = useState<AgentSkillStatus | null>(null);
   const [installing, setInstalling] = useState(false);
@@ -62,37 +70,39 @@ export function OrchestrationSettingsPane({
   }, []);
 
   const orch = draft.orchestration;
-  const updateOrch = (patch: Partial<AppConfig['orchestration']>) => {
-    setDraft((prev) => ({
-      ...prev,
-      orchestration: { ...prev.orchestration, ...patch }
-    }));
+  const updateOrch = (patch: Partial<AppConfig['orchestration']>, immediate = false) => {
+    onUpdate(
+      (prev) => ({
+        ...prev,
+        orchestration: { ...prev.orchestration, ...patch }
+      }),
+      { immediate }
+    );
   };
 
   const detectedTargets = skill?.targets.filter((t) => t.agent_cli_detected) ?? [];
   const installedCount = detectedTargets.filter((t) => t.installed).length;
 
   return (
-    <div className="space-y-6">
-      {/* Intro & Skill Card */}
-      <section className="space-y-4 rounded-[10px] border border-border bg-card p-5 text-xs">
-        <div className="flex items-start justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
+    <div className="space-y-8">
+      <SettingsSection title="Keel orchestration skill">
+        <SettingsRow
+          title={
+            <span className="inline-flex items-center gap-2">
               <Network className="size-4 text-muted-foreground" />
-              <h2 className="text-[15px] font-semibold text-foreground">Agent orchestration</h2>
-              {skill?.installed ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-status-success/30 bg-status-success/10 px-2 py-0.5 text-[10px] font-medium text-status-success">
-                  <Check className="size-3" />
-                  Installed
-                </span>
-              ) : null}
-            </div>
-            <p className="text-[12.5px] text-muted-foreground">
-              Coordinate multiple coding agents across isolated git worktrees and Keel CLI terminals.
-            </p>
-          </div>
-
+              <span>Agent orchestration</span>
+            </span>
+          }
+          badge={
+            skill?.installed ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-status-success/12 px-2 py-0.5 text-[10.5px] font-medium text-status-success">
+                <Check className="size-3" />
+                Installed
+              </span>
+            ) : null
+          }
+          description="Coordinate multiple coding agents across isolated git worktrees and Keel CLI terminals"
+        >
           <button
             type="button"
             disabled={installing}
@@ -106,27 +116,16 @@ export function OrchestrationSettingsPane({
                 setInstalling(false);
               }
             }}
-            className="h-8 shrink-0 cursor-pointer rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground disabled:opacity-50"
+            className="h-8 shrink-0 cursor-pointer rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {installing ? 'Installing...' : skill?.installed ? 'Reinstall skill' : 'Install skill'}
           </button>
-        </div>
+        </SettingsRow>
 
-        <div className="space-y-1.5 border-t border-border pt-4">
-          <h3 className="font-medium">Project file locks</h3>
-          <p className="leading-relaxed text-muted-foreground">
-            Open Files to reserve a file for the editor or a running terminal across all worktrees.
-            In a Keel terminal, use <code>keel lock acquire &lt;path&gt;</code> before editing and{' '}
-            <code>keel lock release &lt;path&gt;</code> when done. Terminal locks expire on exit.
-            External editors and shell commands can still write directly to disk.
-          </p>
-        </div>
-
-        {/* Agent Skill Coverage */}
-        <div className="space-y-2 rounded-lg border border-border/80 bg-background/40 p-3.5">
-          <div className="flex items-center justify-between gap-2">
+        <div className="space-y-3 px-5 py-4">
+          <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-medium text-foreground">Detected agent coverage</span>
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-[11.5px] text-muted-foreground">
               {detectedTargets.length === 0
                 ? 'No agent CLIs detected on PATH'
                 : `${installedCount} of ${detectedTargets.length} detected agents have the skill`}
@@ -138,22 +137,22 @@ export function OrchestrationSettingsPane({
               <span
                 key={t.agent_id}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px]',
+                  'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11.5px]',
                   t.installed
-                    ? 'border-status-success/35 bg-status-success/10 text-foreground'
-                    : 'border-border bg-card text-muted-foreground'
+                    ? 'border-status-success/30 bg-status-success/10 text-foreground'
+                    : 'border-[var(--settings-border)] bg-[var(--settings-card-subtle)] text-muted-foreground'
                 )}
               >
                 <AgentPresetIcon presetId={t.agent_id} name={t.agent_name} size={13} />
                 <span>{t.agent_name}</span>
-                <span className="text-[10px] opacity-80">
+                <span className="text-[10.5px] opacity-80">
                   {t.installed ? 'Ready' : 'Missing'}
                 </span>
               </span>
             ))}
           </div>
 
-          <div className="flex items-center justify-between border-t border-border/60 pt-2 text-[11px] text-muted-foreground">
+          <div className="flex items-center justify-between gap-2 border-t border-[var(--settings-divider)] pt-2.5 text-[11.5px] text-muted-foreground">
             <span className="flex items-center gap-1.5 font-mono">
               <TerminalSquare className="size-3.5" />
               {skill?.install_command ?? 'keel skill install orchestration'}
@@ -166,27 +165,35 @@ export function OrchestrationSettingsPane({
                 );
                 toast.success('Copied skill command.');
               }}
-              className="inline-flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 hover:bg-accent hover:text-foreground"
+              className="inline-flex cursor-pointer items-center gap-1 rounded px-2 py-1 hover:bg-[var(--settings-nav-hover)] hover:text-foreground"
             >
               <Copy className="size-3" />
               Copy command
             </button>
           </div>
         </div>
-      </section>
 
-      {/* Host Worker Settings */}
-      <section className="space-y-3 rounded-[10px] border border-border bg-card p-5 text-xs">
-        <h3 className="text-[14px] font-semibold text-foreground">Worker limits &amp; approvals</h3>
+        <div className="space-y-1 px-5 py-4 text-[12.5px]">
+          <div className="font-medium text-foreground">Project file locks</div>
+          <p className="leading-relaxed text-muted-foreground">
+            Open Files to reserve a file for the editor or a running terminal across all worktrees.
+            In a Keel terminal, run{' '}
+            <code className="font-mono text-foreground/90">keel lock acquire &lt;path&gt;</code>{' '}
+            before editing and{' '}
+            <code className="font-mono text-foreground/90">keel lock release &lt;path&gt;</code>{' '}
+            when done. Terminal locks expire on exit.
+          </p>
+        </div>
+      </SettingsSection>
 
-        <div className="flex items-center justify-between gap-4 rounded-lg border border-border/70 px-3.5 py-2.5">
-          <div>
-            <div className="font-medium text-foreground">Nested worker depth</div>
-            <div className="text-[11px] text-muted-foreground">
-              How many generations of dispatched workers may spawn their own workers (1 keeps the tree flat; default is 4).
-            </div>
-          </div>
-          <input
+      <SettingsSection title="Worker limits & approvals">
+        <SettingsRow
+          htmlFor="keel-orch-depth"
+          title="Nested worker depth"
+          description="How many generations of dispatched workers may spawn their own workers (1 keeps the tree flat; default is 4)"
+        >
+          <SettingsInput
+            id="keel-orch-depth"
             type="number"
             min={1}
             max={16}
@@ -196,64 +203,52 @@ export function OrchestrationSettingsPane({
                 nested_worker_max_depth: Math.max(1, Math.floor(Number(e.target.value) || 4))
               })
             }
-            className="h-8 w-20 rounded-md border border-input bg-background px-2 text-center font-mono text-xs outline-none"
+            onBlur={onFlush}
+            className="w-20 text-center font-mono tabular-nums"
           />
-        </div>
+        </SettingsRow>
 
-        <label className="flex cursor-pointer items-center justify-between gap-4 rounded-lg border border-border/70 px-3.5 py-2.5">
-          <div>
-            <div className="font-medium text-foreground">Auto-close finished workers</div>
-            <div className="text-[11px] text-muted-foreground">
-              Closes a worker&apos;s terminal 2 minutes after completion unless kept open explicitly.
-            </div>
-          </div>
-          <input
-            type="checkbox"
+        <SettingsRow
+          htmlFor="keel-orch-auto-release"
+          title="Auto-close finished workers"
+          description="Closes a worker's terminal 2 minutes after completion unless kept open explicitly"
+        >
+          <SettingsSwitch
+            id="keel-orch-auto-release"
             checked={orch.worker_auto_release_enabled}
-            onChange={(e) => updateOrch({ worker_auto_release_enabled: e.target.checked })}
-            className="size-4 shrink-0 rounded border-input"
+            onCheckedChange={(checked) => updateOrch({ worker_auto_release_enabled: checked }, true)}
           />
-        </label>
+        </SettingsRow>
 
-        <label className="flex cursor-pointer items-center justify-between gap-4 rounded-lg border border-border/70 px-3.5 py-2.5">
-          <div>
-            <div className="font-medium text-foreground">
-              Let coordinators approve worker permission prompts
-            </div>
-            <div className="text-[11px] text-muted-foreground">
-              A coordinator agent can allow a worker&apos;s permission prompt with a recorded rationale; human decisions always override.
-            </div>
-          </div>
-          <input
-            type="checkbox"
+        <SettingsRow
+          htmlFor="keel-orch-coord-approvals"
+          title="Coordinator permission approvals"
+          description="Allow a coordinator agent to approve a worker's permission prompt with a recorded rationale; human decisions always override"
+        >
+          <SettingsSwitch
+            id="keel-orch-coord-approvals"
             checked={orch.coordinator_approvals_enabled}
-            onChange={(e) => updateOrch({ coordinator_approvals_enabled: e.target.checked })}
-            className="size-4 shrink-0 rounded border-input"
+            onCheckedChange={(checked) =>
+              updateOrch({ coordinator_approvals_enabled: checked }, true)
+            }
           />
-        </label>
-      </section>
+        </SettingsRow>
+      </SettingsSection>
 
-      {/* Usage Examples */}
-      <section className="space-y-3 rounded-[10px] border border-border bg-card p-5 text-xs">
-        <h3 className="text-[14px] font-semibold text-foreground">How to use it</h3>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          {USAGE_EXAMPLES.map((ex) => {
-            const Icon = ex.icon;
-            return (
-              <div
-                key={ex.id}
-                className="rounded-lg border border-border/70 bg-background/40 p-3 space-y-1.5"
-              >
-                <div className="flex items-center gap-1.5 font-medium text-foreground">
-                  <Icon className="size-3.5 text-muted-foreground" />
-                  <span>{ex.title}</span>
-                </div>
-                <p className="text-[11.5px] leading-relaxed text-muted-foreground">{ex.prompt}</p>
+      <SettingsSection title="Example workflows">
+        {USAGE_EXAMPLES.map((ex) => {
+          const Icon = ex.icon;
+          return (
+            <div key={ex.id} className="space-y-1 px-5 py-3.5">
+              <div className="flex items-center gap-2 text-[13px] font-medium text-foreground">
+                <Icon className="size-3.5 text-muted-foreground" />
+                <span>{ex.title}</span>
               </div>
-            );
-          })}
-        </div>
-      </section>
+              <p className="text-[12.5px] leading-relaxed text-muted-foreground">{ex.prompt}</p>
+            </div>
+          );
+        })}
+      </SettingsSection>
     </div>
   );
 }
