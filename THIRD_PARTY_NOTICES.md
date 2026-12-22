@@ -55,3 +55,11 @@ Keel uses [OpenCode’s model search](https://github.com/anomalyco/opencode/blob
 
 - **Models.dev catalog** — Copyright (c) 2025 models.dev. Distributed under the [MIT license](LICENSE-MODELS-DEV-MIT). Keel distributes a compressed snapshot derived from the [Models.dev API](https://models.dev/api.json).
 
+
+## Codex and Orca orchestration
+OpenAI Codex, Copyright 2025 OpenAI.
+The token estimator in crates/engine-core/src/hub.rs is adapted from OpenAI Codex
+(codex-rs/utils/string/src/truncate.rs, revision 5e9ddf4a), Apache-2.0, see LICENSE-CODEX-APACHE.
+Keel adds bounded conversation handling. Task summaries follow the Orca task list view
+(src/cli/orchestration/tasks/task-agent-views.ts at da669f0d), with Keel-specific storage
+and labels. See LICENSE-ORCA-MIT.

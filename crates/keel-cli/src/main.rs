@@ -50,6 +50,10 @@ enum Commands {
 
 #[derive(Debug, Subcommand)]
 enum DesktopCommand {
+    /// Read project notes inside any Keel terminal
+    Memory,
+    /// Read the project board, or post a message for other agents in this project
+    Mail { message: Option<String> },
     /// Query running Keel engine status and Resource HUD snapshot
     Status,
     /// Coordinate project files with other Keel sessions
@@ -154,6 +158,12 @@ enum AgentCmd {
 
 fn build_rpc_request(command: DesktopCommand) -> RpcRequest {
     match command {
+        DesktopCommand::Memory => RpcRequest::ProjectMemory {
+            session_id: std::env::var("KEEL_SESSION_ID").unwrap_or_default(),
+        },
+        DesktopCommand::Mail {message} => RpcRequest::ProjectMail {
+            session_id: std::env::var("KEEL_SESSION_ID").unwrap_or_default(), message,
+        },
         DesktopCommand::Status => RpcRequest::Status,
         DesktopCommand::Lock { session, action } => {
             use engine_protocol::FileLockAction;
@@ -328,6 +338,10 @@ fn print_response(resp: &RpcResponse, as_json: bool) -> bool {
         }
         RpcResponse::WorktreeDeleted { worktree_id } => {
             println!("Deleted worktree {worktree_id}");
+            true
+        }
+        RpcResponse::ProjectMail { lines } => {
+            for line in lines { println!("{line}"); }
             true
         }
         RpcResponse::FileLocks { locks } => {

@@ -54,9 +54,12 @@ pub async fn codex_turn(
     }
     let engine = state.engine.clone();
     let result = async {
-        let (exe, cwd) = tokio::task::spawn_blocking(move || {
+        let (exe, cwd, text) = tokio::task::spawn_blocking(move || {
             let cwd = engine
                 .worktree_path_by_id(&worktree_id)
+                .map_err(|e| e.to_string())?;
+            let text = engine
+                .with_project_memory(&worktree_id, text)
                 .map_err(|e| e.to_string())?;
             let path = engine_platform::real_user_path_os();
             let exe = engine_protocol::resolve_executable_path_with_search(
@@ -65,7 +68,7 @@ pub async fn codex_turn(
             )
             .filter(|p| p.is_absolute())
             .ok_or("Native Chat requires the Codex executable on PATH. Try Terminal Mode.")?;
-            Ok::<_, String>((exe, cwd.to_string_lossy().into_owned()))
+            Ok::<_, String>((exe, cwd.to_string_lossy().into_owned(), text))
         })
         .await
         .map_err(|e| e.to_string())??;

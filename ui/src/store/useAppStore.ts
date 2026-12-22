@@ -51,6 +51,8 @@ export type ActiveModal =
   | 'discard-file';
 
 export interface LaunchAgentOptions {
+  worktreeId?: string;
+  onSession?: (session: TerminalSessionInfo) => void;
   presetId: string;
   prompt?: string | null;
   resume?: boolean;
@@ -71,7 +73,7 @@ export interface SessionLaunchMeta {
 }
 
 export type CenterMode = 'terminals' | 'editor' | 'diff' | 'chat';
-export type InspectorTab = 'git' | 'files' | 'locks';
+export type InspectorTab = 'git' | 'files' | 'locks' | 'hub';
 
 export interface FanOutWorkspaceView {
   id: string;
@@ -195,7 +197,7 @@ function loadUiPrefs(): PersistedUiPrefs {
         sidebarWidth: Math.min(500, Math.max(220, p.sidebarWidth ?? 270)),
         rightSidebarOpen: p.rightSidebarOpen ?? true,
         rightSidebarWidth: Math.min(640, Math.max(220, p.rightSidebarWidth ?? 340)),
-        inspectorTab: p.inspectorTab === 'locks' || p.inspectorTab === 'git' ? p.inspectorTab : 'files'
+        inspectorTab: p.inspectorTab === 'hub' || p.inspectorTab === 'locks' || p.inspectorTab === 'git' ? p.inspectorTab : 'files'
       };
     }
   } catch {
@@ -288,7 +290,7 @@ export interface AppState {
   activeView: 'terminal' | 'settings';
   settingsActiveSection: string;
   centerMode: CenterMode;
-  chats: { native?: boolean; id: string; workspace: string; title: string; running: boolean }[];
+  chats: { seed?: import('../engine/hub').Transcript; native?: boolean; id: string; workspace: string; title: string; running: boolean }[];
   activeChat: string | null;
   openChat: (id?: string, native?: boolean) => void;
   closeChat: (id: string) => void;
@@ -1030,7 +1032,7 @@ export const useAppStore = create<AppState>((set, get) => {
           ? { presetId: presetIdOrOpts, prompt: promptLegacy ?? null }
           : presetIdOrOpts;
       const state = get();
-      const wtId = state.activeWorktreeId ?? 'default';
+      const wtId = opts.worktreeId ?? state.activeWorktreeId ?? 'default';
       const preset = state.presets.find((p) => p.id === opts.presetId);
       const wt = state.worktrees.find((w) => w.id === state.activeWorktreeId);
       const activeLayout = state.layoutsByWorktree[wtId];
@@ -1106,6 +1108,7 @@ export const useAppStore = create<AppState>((set, get) => {
           cols: measured.cols,
           rows: measured.rows
         });
+        opts.onSession?.(created);
         attachIntoWorkspace(created, {
           launchMetaBySession: { ...get().launchMetaBySession, [created.id]: launchMeta }
         });

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { AgentToolbar } from './AgentToolbar';
-import { Play, Minimize2, Plus, TerminalSquare, X, Zap } from 'lucide-react';
+import { Workflow, Play, Minimize2, Plus, TerminalSquare, X, Zap } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { cn } from '../../lib/cn';
 import { sessionAgent } from '../../lib/sessionAgent';
@@ -314,6 +314,8 @@ export function TabBar({
 
         {/* Right strip controls */}
         <div className="flex shrink-0 items-center gap-1 pr-1">
+          <button type="button" title="Orchestration" aria-label="Open orchestration" className="sidebar-toggle"
+            onClick={() => useAppStore.getState().setInspectorTab('hub')}><Workflow className="size-3.5" /></button>
           <button type="button" aria-label="Command" aria-expanded={commands}
             onClick={() => setCommands(v => !v)}
             className="flex h-6 cursor-pointer items-center gap-1 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground">

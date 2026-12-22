@@ -140,6 +140,10 @@ pub async fn run(
                     if tid.is_empty() || p["threadId"]!=tid {continue}
                     if let Some(t)=p["turnId"].as_str(){if !turn.is_empty() && t!=turn {continue}}
                     match method {
+                        Some("thread/tokenUsage/updated") => {
+                            let u=&p["tokenUsage"];
+                            emit(json!({"type":"usage","used":u["last"]["totalTokens"],"limit":u["modelContextWindow"]}))?;
+                        }
                         Some("turn/started") => {
                             turn = p["turn"]["id"].as_str().ok_or("Invalid turn")?.to_owned();
                             if !stopping {deadline = None;emit(json!({"type":"started"}))?;}

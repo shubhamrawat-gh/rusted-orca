@@ -22,6 +22,13 @@ try {
       invoke: async (command, args) => {
         if (command === 'list_worktree_files') return [{ path: 'src/main.rs', size: 64, is_dir: false }];
         if (command === 'read_worktree_file') return { content: 'fn main() {}', size: 12 };
+        if (command === 'hub') {
+          const a = args.action;
+          if(a.op === 'save') window.savedChat = a;
+          if(a.op === 'list') return a.kind === 'history' ? [[window.savedChat.id,window.savedChat.title,Date.now(),'']] : [];
+          if(a.op === 'read') return window.savedChat.body;
+          return;
+        }
         if (!command.startsWith('chat_')) throw Error('No desktop service in browser test');
         if (command === 'chat_commands') return [
           { name: 'check-files', description: 'Review files', template: 'Check $1 against $2' }
@@ -175,6 +182,21 @@ try {
   await button('Add custom provider').click();
   await page.getByPlaceholder('http://localhost:11434/v1').waitFor();
   await button('Close picker').click();
+  await message.fill('Queued test');
+  await message.press('Enter');
+  await button('Stop reply').waitFor();
+  await message.fill('Next question');
+  await message.press('Enter');
+  await page.getByTitle('Remove queued prompt').waitFor();
+  await page.evaluate(() => { window.delta('First answer'); window.finish(); });
+  await page.waitForFunction(() => window.turn.messages.at(-1).content === 'Next question');
+  await page.evaluate(() => { window.delta('Saved answer'); window.finish(); });
+  await page.waitForFunction(() => window.savedChat?.body.includes('Saved answer'));
+  await button('Close chat').click();
+  await button('Open orchestration').click();
+  await page.getByLabel('Orchestration view').selectOption('history');
+  await button('Resume').click();
+  await page.getByText('Saved answer', {exact:true}).waitFor();
   await page.evaluate(() => { delete window.__TAURI_INTERNALS__; });
   await button('Close chat').click();
   console.log('Chat model search, favorites, reasoning effort, stream and custom provider form passed.');

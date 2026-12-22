@@ -3,6 +3,7 @@
 pub mod accounts;
 pub mod computer_use;
 mod file_locks;
+pub mod hub;
 pub mod files;
 pub mod onboarding;
 pub mod quick_open;
@@ -1298,6 +1299,11 @@ impl Engine {
             effective_preset.env.insert(k, v);
         }
 
+        let prompt = match prompt {
+            Some(text) if preset_id != "shell" && !text.trim().is_empty() && worktree_id != "default" =>
+                Some(self.with_project_memory(worktree_id, text)?),
+            other => other,
+        };
         let invocation = build_launch_invocation_with_options(
             &effective_preset,
             &LaunchOptions {
@@ -1759,6 +1765,14 @@ impl Engine {
 
     pub async fn handle_rpc(&self, req: RpcRequest) -> RpcResponse {
         match req {
+            RpcRequest::ProjectMemory {session_id} => match self.session_notes(&session_id) {
+                Ok(notes)=>RpcResponse::ProjectMail{lines:vec![notes]},
+                Err(err)=>RpcResponse::Error{code:"memory_failed".into(),message:err.to_string()},
+            },
+            RpcRequest::ProjectMail {session_id,message} => match self.project_mail(&session_id,message) {
+                Ok(lines)=>RpcResponse::ProjectMail{lines},
+                Err(err)=>RpcResponse::Error{code:"mail_failed".into(),message:err.to_string()},
+            },
             RpcRequest::FileLocks { session_id, action } => {
                 match self.session_file_locks(&session_id, action) {
                     Ok(locks) => RpcResponse::FileLocks { locks },
@@ -2259,6 +2273,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn hub_live_sessions_share_only_their_project() {
+        let tmp = tempdir().unwrap();
+        let engine = test_engine(tmp.path());
+        let spawn = |folder: &str| {
+            let root = tmp.path().join(folder);
+            std::fs::create_dir_all(&root).unwrap();
+            let project = engine.add_project(root).unwrap();
+            let wt = engine.list_worktrees(Some(&project.id)).unwrap().remove(0);
+            engine.spawn_terminal(Some(wt.id), None, None, 80, 24, None).unwrap()
+        };
+        let first = spawn("one");
+        let second = engine.spawn_terminal(Some(first.worktree_id.clone()), None, None, 80, 24, None).unwrap();
+        let other = spawn("two");
+        engine.hub(&first.worktree_id, hub::Action::Save {
+            kind:"memory".into(), id:"notes".into(), title:String::new(), body:"local notes".into()
+        }).unwrap();
+        assert_eq!(engine.session_notes(&second.id).unwrap(), "local notes");
+        assert_eq!(engine.session_notes(&other.id).unwrap(), "");
+        engine.project_mail(&first.id, Some("ready".into())).unwrap();
+        assert!(engine.project_mail(&second.id,None).unwrap()[0].contains("ready"));
+        assert!(engine.project_mail(&other.id,None).unwrap().is_empty());
+        for session in [first,second,other] {
+            engine.close_terminal(&session.id).unwrap();
+            assert!(engine.project_mail(&session.id,None).is_err());
+        }
+    }
+
+    #[tokio::test]
     async fn file_locks_require_a_live_owner_and_release_on_close() {
         use engine_protocol::FileLockAction;
         let tmp = tempdir().unwrap();
@@ -2697,6 +2739,16 @@ mod tests {
         let (hits, limited) = engine.search_contents(&main_wt.id, "CONST X").expect("contents");
         assert!(!limited);
         assert_eq!(hits, vec![("src/NewFile.ts".to_owned(), 1, "export const x = 1;".to_owned())]);
+        use hub::Action;
+        let wt=&main_wt.id;
+        let path="src/NewFile.ts";
+        let id=engine.hub(wt,Action::Snapshot{path:path.into()}).unwrap().as_str().unwrap().to_string();
+        engine.write_file(wt,path,"changed").unwrap();
+        assert!(engine.hub(wt,Action::Restore{id:id.clone(),expected:"stale".into()}).is_err());
+        engine.hub(wt,Action::Restore{id,expected:"changed".into()}).unwrap();
+        assert_eq!(engine.read_file(wt,path).unwrap().content,"export const x = 1;\n");
+        engine.hub(wt,Action::Save{kind:"memory".into(),id:"notes".into(),title:String::new(),body:"use Rust".into()}).unwrap();
+        assert!(engine.with_project_memory(wt,"build".into()).unwrap().contains("use Rust"));
     }
 
     #[tokio::test]

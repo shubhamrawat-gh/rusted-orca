@@ -194,9 +194,12 @@ export function PromptBar({ commands, high, input, workspaceId, open, running, d
     </div>}
     <textarea ref={input} value={draft} onChange={e => change(e.target.value)}
       placeholder={listening ? 'Listening…' : workspaceId ? 'Ask anything, @ for files, / for commands' : 'Ask anything, / for commands'}
-      aria-label="Message" rows={1} readOnly={locked}
+      aria-label="Message" rows={1} readOnly={busy || listening}
       onKeyDown={e => {
         if (e.nativeEvent.isComposing) return;
+        if (running && e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault(); setMenu(null); submit(); return;
+        }
         if (e.key === 'Escape' && (menu || running)) {
           e.preventDefault();
           e.stopPropagation();

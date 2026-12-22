@@ -234,6 +234,7 @@ pub struct ProjectContext {
 #[derive(Deserialize)]
 pub struct Request {
     context: Option<ProjectContext>,
+    window: Option<usize>,
     id: String,
     target: Target,
     model: String,
@@ -299,19 +300,25 @@ pub async fn chat_send(
                     .filter(|f| f.size <= 256 * 1024 && !f.is_dir)
                     .map(|f| f.path)
                     .collect();
-                Ok::<_, String>(super::chat_context::build(
-                    &project.name,
-                    &tree.branch,
-                    &question,
-                    paths,
-                    |path| {
-                        engine
-                            .read_file(&tree.id, path)
-                            .ok()
-                            .filter(|file| !file.is_binary)
-                            .map(|file| file.content)
-                    },
-                ))
+                let memory = engine
+                    .with_project_memory(&tree.id, String::new())
+                    .map_err(|e| e.to_string())?;
+                Ok::<_, String>(
+                    memory
+                        + &super::chat_context::build(
+                            &project.name,
+                            &tree.branch,
+                            &question,
+                            paths,
+                            |path| {
+                                engine
+                                    .read_file(&tree.id, path)
+                                    .ok()
+                                    .filter(|file| !file.is_binary)
+                                    .map(|file| file.content)
+                            },
+                        ),
+                )
             })
             .await
             .map_err(|e| e.to_string())??;
@@ -320,6 +327,7 @@ pub async fn chat_send(
                 turn.content
             );
         }
+        compact_history(&mut request.messages, request.window.unwrap_or_default())?;
         let messages: Vec<_> = request
             .messages
             .iter()
@@ -366,4 +374,67 @@ pub async fn chat_send(
         output.send(tail).map_err(|_| "Chat closed".to_owned())?;
     }
     result
+}
+
+// Preserve the stored transcript. Only reduce the request sent to the model.
+// Keep whole recent exchanges, plus bounded excerpts of older user instructions.
+fn compact_history(turns: &mut Vec<Turn>, window: usize) -> Result<(), String> {
+    use engine_core::hub::approx_token_count;
+    let budget = if window == 0 {
+        24000
+    } else {
+        window.saturating_mul(3) / 4
+    };
+    let cost = |m: &Turn| approx_token_count(&m.content) + 6;
+    let mut used = turns.last().map_or(0, cost);
+    if used > budget {
+        return Err("Latest prompt exceeds the estimated context budget. Reduce attachments or disable project context.".into());
+    }
+    let mut start = turns.len().saturating_sub(1);
+    while start >= 2 {
+        let pair = cost(&turns[start - 1]) + cost(&turns[start - 2]);
+        if used + pair > budget {
+            break;
+        }
+        used += pair;
+        start -= 2;
+    }
+    if start > 0 {
+        let mut notes = String::new();
+        for msg in turns
+            .drain(..start)
+            .rev()
+            .filter(|m| matches!(m.role, Role::User))
+            .take(6)
+        {
+            notes.extend(msg.content.chars().take(180));
+            notes.push('\n');
+        }
+        let brief = format!("Earlier requests (abbreviated, newest first):\n{notes}\n");
+        if used + approx_token_count(&brief) <= budget {
+            turns[0].content.insert_str(0, &brief);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn compaction_preserves_latest_question() {
+    let mut turns = vec![
+        Turn {
+            role: Role::User,
+            content: "old".repeat(500),
+        },
+        Turn {
+            role: Role::Assistant,
+            content: "result".repeat(500),
+        },
+        Turn {
+            role: Role::User,
+            content: "latest".into(),
+        },
+    ];
+    compact_history(&mut turns, 1024).unwrap();
+    assert_eq!(turns.len(), 1);
+    assert!(turns[0].content.ends_with("latest"));
 }

@@ -729,6 +729,11 @@ async fn list_worktree_files(
 }
 
 #[tauri::command]
+async fn hub(state:State<'_,AppState>,worktree_id:String,action:engine_core::hub::Action) -> Result<serde_json::Value,String> {
+    run_engine_blocking(state.engine.clone(),"hub",move |eng| eng.hub(&worktree_id,action)).await
+}
+
+#[tauri::command]
 async fn search_contents(
     state: State<'_, AppState>,
     worktree_id: String,
@@ -1171,6 +1176,7 @@ fn main() {
             read_worktree_file,
             write_worktree_file,
             list_worktree_files,
+            hub,
             search_contents,
             search_worktree_files,
             get_config,

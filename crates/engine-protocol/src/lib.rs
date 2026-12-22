@@ -558,6 +558,8 @@ pub enum FileLockAction {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RpcRequest {
+    ProjectMemory {session_id:String},
+    ProjectMail { session_id:String, message:Option<String> },
     Status,
     FileLocks {
         session_id: String,
@@ -602,6 +604,7 @@ pub enum RpcRequest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RpcResponse {
+    ProjectMail { lines:Vec<String> },
     FileLocks {
         locks: Vec<FileLock>,
     },

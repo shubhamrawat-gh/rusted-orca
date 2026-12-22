@@ -356,6 +356,12 @@ fn init_schema(conn: &Connection) -> Result<(), StoreError> {
             path TEXT NOT NULL UNIQUE,
             last_opened_ms INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS hub_records (
+            scope TEXT NOT NULL, kind TEXT NOT NULL, id TEXT NOT NULL,
+            title TEXT NOT NULL, body TEXT NOT NULL, updated INTEGER NOT NULL,
+            PRIMARY KEY(scope,kind,id)
+        );
+        CREATE INDEX IF NOT EXISTS hub_recent ON hub_records(scope,kind,updated DESC);
         CREATE TABLE IF NOT EXISTS layouts (
             worktree_id TEXT PRIMARY KEY,
             layout_json TEXT NOT NULL
@@ -624,6 +630,33 @@ impl StateStore {
         Ok(deleted > 0)
     }
 
+    pub fn hub_save(&self, scope:&str, kind:&str, id:&str, title:&str, body:&str) -> Result<(), StoreError> {
+        let conn=self.conn.lock();
+        conn.execute("INSERT INTO hub_records VALUES (?1,?2,?3,?4,?5,CAST(unixepoch('subsec')*1000 AS INTEGER))
+        ON CONFLICT(scope,kind,id) DO UPDATE SET title=excluded.title, body=excluded.body, updated=excluded.updated",
+        params![scope,kind,id,title,body])?;
+        Ok(())
+    }
+
+    pub fn hub_get(&self, scope:&str, kind:&str, id:&str) -> Result<Option<String>, StoreError> {
+        Ok(self.conn.lock().query_row("SELECT body FROM hub_records WHERE scope=?1 AND kind=?2 AND id=?3",
+            params![scope,kind,id],|r|r.get(0)).optional()?)
+    }
+
+    pub fn hub_delete(&self, scope:&str, kind:&str, id:&str) -> Result<(), StoreError> {
+        self.conn.lock().execute("DELETE FROM hub_records WHERE scope=?1 AND kind=?2 AND id=?3",params![scope,kind,id])?;
+        Ok(())
+    }
+
+    // Only small task and mail records include bodies in list views.
+    pub fn hub_list(&self, scope:&str, kind:&str) -> Result<Vec<(String,String,i64,String)>, StoreError> {
+        let conn=self.conn.lock();
+        let mut query=conn.prepare("SELECT id,title,updated,CASE WHEN kind IN ('task','mail') THEN body ELSE '' END
+            FROM hub_records WHERE scope=?1 AND kind=?2 ORDER BY updated DESC,rowid DESC LIMIT 100")?;
+        let rows=query.query_map(params![scope,kind],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+        Ok(rows.collect::<Result<Vec<_>,_>>()?)
+    }
+
     pub fn save_layout(&self, worktree_id: &str, layout_json: &str) -> Result<(), StoreError> {
         let conn = self.conn.lock();
         conn.execute(
@@ -799,6 +832,27 @@ fn checkpoint_legacy_secret(conn: &Connection, record: &str) {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn hub_records_survive_restart_and_are_scoped() {
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("hub.sqlite");
+        {
+            let db = StateStore::open(&path).unwrap();
+            db.hub_save("first", "history", "turn", "Title", "original").unwrap();
+            db.hub_save("first", "history", "turn", "Title", "updated").unwrap();
+            db.hub_save("first", "task", "turn", "Title", "task").unwrap();
+        }
+        let db = StateStore::open(&path).unwrap();
+        assert_eq!(db.hub_get("first","history","turn").unwrap().as_deref(), Some("updated"));
+        assert!(db.hub_get("other","history","turn").unwrap().is_none());
+        let rows = db.hub_list("first","history").unwrap();
+        assert_eq!(rows.len(),1);
+        assert!(rows[0].3.is_empty());
+        db.hub_delete("first","history","turn").unwrap();
+        assert!(db.hub_list("first","history").unwrap().is_empty());
+        assert_eq!(db.hub_list("first","task").unwrap()[0].3,"task");
+    }
 
     #[test]
     fn config_round_trip_and_db_wal() {

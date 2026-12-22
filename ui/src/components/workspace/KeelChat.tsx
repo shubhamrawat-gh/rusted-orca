@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useHistory, useTranscript, estimatedTokens } from '../../engine/hub';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import { chatCommand, streamChat, desktopChat } from '../../engine/chat';
 import { ChevronDown, Folder, MessageSquarePlus } from 'lucide-react';
 import logo from '../../assets/keel-logo.png';
@@ -17,13 +18,18 @@ export function ChatLauncher() {
 }
 
 export function KeelChat({ id: chatId, workspaceId, open }: { id: string; workspaceId: string; open: boolean }) {
+  const seed = useTranscript(chatId);
+  const [recordId, setRecordId] = useState(chatId);
+  const [queue, setQueue] = useState<string[]>([]);
+  const [paused, pause] = useState(false);
+  const [auto, route] = useState(false);
   const workspace = useAppStore(s => s.worktrees.find(w => w.id === workspaceId));
 
   const project = useAppStore(s => s.projects.find(p => p.id === workspace?.project_id));
-  const [linked, setLinked] = useState(true);
+  const [linked, setLinked] = useState(seed?.linked ?? true);
   const canLink = !!(project && workspace && desktopChat());
   const commands = useChatCommands(workspace?.id, open && desktopChat());
-  const [customTitle, setCustomTitle] = useState('');
+  const [customTitle, setCustomTitle] = useState(seed?.title ?? '');
   const [redo, setRedo] = useState<Message[][]>([]);
   const [notice, setNotice] = useState('');
   useEffect(() => {
@@ -32,11 +38,11 @@ export function KeelChat({ id: chatId, workspaceId, open }: { id: string; worksp
     return () => clearTimeout(timer);
   }, [notice]);
   const [picker, setPicker] = useState<'providers' | 'models' | null>(null);
-  const [choice, setChoice] = useState<Selection | null>(() => desktopChat() ? recall('selected', null) : null);
+  const [choice, setChoice] = useState<Selection | null>(() => seed?.choice ?? (desktopChat() ? recall('selected', null) : null));
   const effort = choice?.effort ?? '';
   const [files, setFiles] = useState<Attachment[]>([]);
-  const [draft, setDraft] = useState('');
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [draft, setDraft] = useState(seed?.draft ?? '');
+  const [messages, setMessages] = useState<Message[]>(seed?.messages ?? []);
   const [answer, setAnswer] = useState('');
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
@@ -58,10 +64,21 @@ export function KeelChat({ id: chatId, workspaceId, open }: { id: string; worksp
     }));
   }, [chatId, title, running]);
 
+  useHistory(workspaceId,recordId,{messages,choice,linked,title},running);
+  const tokens = useMemo(() => messages.reduce((n,m) => n + estimatedTokens(m.expanded ?? m.content) + 6,0),[messages]);
+  useEffect(() => {
+    if (running || paused || !queue.length || request.current) return;
+    const [next,...rest] = queue;
+    setQueue(rest);
+    void send(next, true);
+  }, [running,paused,queue]);
+
   function select(item: Selection | null) {
     if (choice && messages.length && item?.service.url !== choice.service.url) {
       // Avoid forwarding prior messages to a different service.
       setMessages([]);
+      setRecordId(crypto.randomUUID());
+      setQueue([]);
       setCustomTitle('');
     }
     if (choice && item?.service.url !== choice.service.url) setRedo([]);
@@ -70,7 +87,14 @@ export function KeelChat({ id: chatId, workspaceId, open }: { id: string; worksp
     setError('');
   }
 
-  async function send(value = draft) {
+  async function send(value = draft, queued = false) {
+    if (request.current) {
+      if (value.trim() && !value.trim().startsWith('/')) {
+        if (!queue.length) pause(false);
+        setQueue(q => [...q,value.trim()]); setDraft('');
+      } else setNotice('Queue a plain text message while a reply is in progress.');
+      return;
+    }
     const prompt = value.trim() || (files.length ? 'Review ' + files.map(file => file.name).join(', ') : '');
     if (!prompt || request.current) return;
     const slash = /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(value.trimEnd());
@@ -123,13 +147,18 @@ export function KeelChat({ id: chatId, workspaceId, open }: { id: string; worksp
     const expanded = command?.template ? expandPrompt(command.template, args)
       : prompt.startsWith('//') ? prompt.slice(1) : prompt;
     if (!choice) { setPicker('providers'); return; }
+    // Opt-in routing stays on the selected endpoint. Never forward history to a new provider.
+    const recent = auto ? recall<Selection[]>('recent', []).filter(s => s.service.id === choice.service.id && s.service.url === choice.service.url) : [];
+    const complex = /review|debug|architect|refactor|analy[sz]e|diagnos/i.test(prompt);
+    const target = recent.find(s => s.model.reasoning === complex && s.model.context > (tokens + estimatedTokens(expanded)) * 1.5) ?? choice;
     const id = crypto.randomUUID();
     request.current = id;
-    const label = choice.model.name + (effort ? ' \u00b7 ' + effort[0].toUpperCase() + effort.slice(1) : '');
-    const modelKey = JSON.stringify([choice.service.id, choice.model.id, effort]);
+    const routedEffort = target.model.reasoning ? effort : '';
+    const label = target.model.name + (routedEffort ? ' \u00b7 ' + effort[0].toUpperCase() + effort.slice(1) : '');
+    const modelKey = JSON.stringify([target.service.id, target.model.id, routedEffort]);
     const list: Message[] = [...messages, { role: 'user', label, modelKey, content: prompt, expanded }];
     const attached = files.map(file => 'File: ' + file.name + '\n' + file.text).join('\n\n');
-    setDraft('');
+    if (!queued) setDraft('');
     setMessages(list);
     setError('');
     setRunning(true);
@@ -154,7 +183,7 @@ export function KeelChat({ id: chatId, workspaceId, open }: { id: string; worksp
     };
     try {
       await streamChat({
-          id, target: choice.service, model: choice.model.id, effort: effort || null,
+          id, target: target.service, model: target.model.id, window: target.model.context, effort: routedEffort || null,
           context: !compact && linked && canLink && project && workspace
             ? { project_id: project.id, worktree_id: workspace.id } : undefined,
           messages: list.map(({ role, content, expanded }, i) => ({
@@ -169,10 +198,11 @@ export function KeelChat({ id: chatId, workspaceId, open }: { id: string; worksp
         setMessages([...(compact ? [{ ...list.at(-1)!, expanded: 'Conversation summary' }] : list),
           { role: 'assistant', label, modelKey, content: response }]);
       }
-      else { setMessages(messages); setDraft(prompt); }
+      else { pause(true); setMessages(messages); setDraft(d => [prompt,d].filter(Boolean).join('\n')); }
     } catch (e) {
       setMessages(messages);
-      setDraft(prompt);
+      pause(true);
+      setDraft(d => [prompt,d].filter(Boolean).join('\n'));
       setError(String(e));
     } finally {
       cancelAnimationFrame(frame);
@@ -189,10 +219,14 @@ export function KeelChat({ id: chatId, workspaceId, open }: { id: string; worksp
           <div className="kc-bottom">
             {notice && <div role="status" className="kc-notice text-xs">{notice}</div>}
             {error && <div role="alert" className="kc-error">{error}</div>}
+            {queue.length > 0 && <div className="mb-1 flex max-h-24 flex-col overflow-auto text-xs">
+              {paused && !running && <button onClick={() => pause(false)}>Resume queue</button>}
+              {queue.map((q,i) => <button key={i} title="Remove queued prompt" onClick={() => setQueue(a => a.filter((_,j) => i!==j))}><span className="truncate">{i+1}. {q}</span> ×</button>)}
+            </div>}
             <PromptBar commands={commands} high={effort === 'high'} input={input} workspaceId={workspace?.id} open={open} running={running}
               draft={draft} edit={text => { setDraft(text); setError(''); }} files={files} attach={setFiles} error={setError}
               providers={() => setPicker('providers')} submit={value => void send(value)}
-              stop={() => void chatCommand('chat_stop', { id: request.current })}>
+              stop={() => { pause(true); void chatCommand('chat_stop', { id: request.current }); }}>
                 <button ref={trigger} disabled={running} className="min-w-0" aria-haspopup="dialog" aria-expanded={picker === 'models'} title={choice?.service.name} onClick={() => setPicker('models')}>
                   {choice && <ProviderIcon service={choice.service} />}
                   {choice ? <span className="truncate">{choice.model.name}</span> : 'Choose model'}
@@ -200,7 +234,12 @@ export function KeelChat({ id: chatId, workspaceId, open }: { id: string; worksp
                 </button>
                 {open && choice?.model.reasoning && <ThinkingLevel selection={choice} disabled={running} change={select}
                   models={() => setPicker('models')} />}
+                {choice && <button disabled={running} aria-pressed={auto} title="Route between recent models on this provider based on task and context" onClick={() => route(v => !v)}>{auto ? 'Auto' : 'Fixed'}</button>}
             </PromptBar>
+            {choice && <div className="kc-footer" title="Estimated transcript tokens before automatic compaction. Project samples and attachments are extra.">
+              ~{tokens.toLocaleString()} {choice.model.context > 0 && '/ '+choice.model.context.toLocaleString()} tokens
+              {running && <span className="ml-auto">Enter to queue</span>}
+            </div>}
             {!!files.length && <div className="kc-notice text-xs">Attached files will be shared in full with this message.</div>}
             {canLink && workspace && project ? <div className="kc-footer">
               <button type="button" className="kc-project" disabled={running} aria-pressed={linked}
@@ -212,7 +251,7 @@ export function KeelChat({ id: chatId, workspaceId, open }: { id: string; worksp
                 <i />
               </button>
               <span className="ml-auto">{linked
-                ? 'Shares file paths and excerpts with ' + (choice?.service.name || 'your provider')
+                ? 'Shares notes and excerpts with ' + (choice?.service.name || 'your provider')
                 : 'Project context off'}</span>
             </div> : !messages.length && <div className="kc-footer">
               <Folder /><span className="truncate">{workspace?.label ?? 'Keel'}</span>

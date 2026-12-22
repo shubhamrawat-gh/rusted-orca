@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
-  Files, LockKeyhole, Search, ListFilter,
+  Workflow, Files, LockKeyhole, Search, ListFilter,
   GitBranch,
   GitCommitHorizontal,
   ListCollapse,
@@ -19,6 +19,8 @@ import { useAppStore } from '../../store/useAppStore';
 import { RightSidebarToggle } from '../chrome/WindowChrome';
 import { FileLockButton, ProjectLocks, useFileLock, blocksEditor } from './FileLocks';
 import { FileTypeIcon } from '../icons/KeelIcons';
+
+const ProjectHub = React.lazy(() => import('./ProjectHub'));
 
 function changeBadge(kind: GitChangeKind): { letter: string; color: string } {
   switch (kind) {
@@ -532,7 +534,7 @@ export function RightSidebar(): React.JSX.Element | null {
         <div className="window-controls-titlebar-spacer" />
       </div>
       <div className="flex h-10 shrink-0 items-stretch gap-1 border-b border-sidebar-border px-2">
-        {([['files', 'Files', Files], ['quick', 'Quick open', Search], ['git', 'Changes', GitBranch], ['locks', 'File locks', LockKeyhole]] as const)
+        {([['files', 'Files', Files], ['quick', 'Quick open', Search], ['git', 'Changes', GitBranch], ['locks', 'File locks', LockKeyhole], ['hub', 'Orchestration', Workflow]] as const)
           .map(([key, label, Icon]) => <button key={key} aria-label={label} title={label}
             aria-pressed={key === 'quick' ? undefined : inspectorTab === key}
             onClick={() => key === 'quick' ? useAppStore.getState().openModal('quick-open') : setInspectorTab(key)}
@@ -541,7 +543,9 @@ export function RightSidebar(): React.JSX.Element | null {
             {key === 'git' && changesCount > 0 && <span className="text-[10px] tabular-nums">{changesCount}</span>}
           </button>)}
       </div>
-      {inspectorTab === 'locks' ? <ProjectLocks /> : inspectorTab === 'git' ? <SourceControlPanel /> : <FileExplorerPanel key={activeWorktreeId} />}
+      {inspectorTab === 'hub' ? <React.Suspense fallback={null}>{activeWorktreeId
+        ? <ProjectHub key={activeWorktreeId} wt={activeWorktreeId} />
+        : <p className="p-3 text-xs">Select a project first.</p>}</React.Suspense> : inspectorTab === 'locks' ? <ProjectLocks /> : inspectorTab === 'git' ? <SourceControlPanel /> : <FileExplorerPanel key={activeWorktreeId} />}
     </aside>
   );
 }

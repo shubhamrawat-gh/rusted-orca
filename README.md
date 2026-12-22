@@ -178,6 +178,19 @@ Open a project and choose **Keel Chat** in the launch bar. Choose a provider, co
 
 Chat sends the conversation to the selected endpoint. It does not read project files or execute tools. For coding agents, launch **OpenCode** or **Antigravity CLI** in the embedded terminal. They manage their own sign-in. See [provider details](docs/PROVIDERS.md).
 
+## Orchestration
+
+Open **Orchestration** next to **Command** in a project. The panel loads on demand.
+
+- **Tasks** queues a prompt for any installed agent preset. Pick an optional prerequisite or file to back up first. Launch explicitly, check the result, then confirm completion to unlock dependents. Review any imported terminal text before sharing it.
+- **Messages** is a project board. In a Keel terminal, run `keel mail "Build passed"` to post or `keel mail` to read recent posts. Use Refresh in the sidebar. These notes never execute as commands.
+- **Memory** stores notes across a project's branches. Keel supplies them with agent launch prompts, native Codex turns and linked Keel Chat requests. In an existing terminal use `keel memory`. Keep secrets out.
+- **History** resumes Keel Chat and Codex Native Chat for the current worktree. Keel stores messages, task results, notes and file snapshots locally in SQLite as plaintext. Delete records in the panel. Terminal agents retain their own conversation formats. Keel does not automatically capture raw terminal sessions.
+- **Checkpoints** stores individual UTF-8 files up to 2 MiB. Preview a saved version before restoring. Keel verifies the current contents, honors editor locks and backs up displaced text. Deleted files, binary files and whole-project rewinds are outside this feature.
+- **Compare** runs two agents in separate existing worktrees or inspects current changes. Load diffs to compare up to 20 changed files and 20,000 characters per tree. Draft a review in Keel Chat, inspect the diff and send it, or queue a CLI review. Fan-Out creates new isolated worktrees.
+
+Keel Chat defaults to a fixed model. **Auto** uses recent models on the same provider endpoint, favoring reasoning models for reviews and debugging. The transcript meter estimates tokens from UTF-8 bytes. Older messages are shortened for large requests without changing saved history. Native Codex displays usage when reported. Terminal task estimates cover the prompt and saved handoff only. Each CLI controls its own model, context and permissions.
+
 ## Project file locks
 
 Open **Files** with Ctrl+Shift+E (Cmd+Shift+E on macOS). Click the lock beside a file or in its editor header and choose the Keel editor or a running terminal. Click the status bar lock count to see owners across branches. Open a held lock to release it. **Release anyway** overrides another owner, so coordinate with them first.

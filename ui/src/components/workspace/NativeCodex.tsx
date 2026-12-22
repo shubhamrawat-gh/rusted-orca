@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranscript, useHistory } from '../../engine/hub';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { ArrowUp, CornerDownRight, Folder, Square, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
@@ -6,18 +7,20 @@ import { AgentPresetIcon } from '../icons/AgentPresetIcon';
 import { ChatThread, type Message } from './ChatThread';
 
 type Approval = { type: 'approval'; id: string | number; command?: string; reason?: string; cwd?: string; method: string };
-type Event = Approval | { type: 'thread' | 'started' | 'message' | 'delta' | 'steered' | 'rejected' | 'notice' | 'activity'; text: string; id: string };
+type Event = Approval | {type:'usage';used:number;limit?:number} | { type: 'thread' | 'started' | 'message' | 'delta' | 'steered' | 'rejected' | 'notice' | 'activity'; text: string; id: string };
 type Props = { id: string; workspaceId: string; open: boolean };
 const entry = (role: Message['role'], content: string): Message => ({ role, content, label: 'Codex', modelKey: 'codex' });
 
 export default function NativeCodex({ id, workspaceId, open }: Props) {
   const tree = useAppStore(s => s.worktrees.find(w => w.id === workspaceId));
-  const thread = useRef<string | null>(null);
+  const seed = useTranscript(id);
+  const thread = useRef<string | null>(seed?.thread ?? null);
+  const [usage, setUsage] = useState('');
   const alive = useRef(true);
   const current = useRef<string | null>(null);
   const steering = useRef('');
-  const [draft, edit] = useState('');
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [draft, edit] = useState(seed?.draft ?? '');
+  const [messages, setMessages] = useState<Message[]>(seed?.messages ?? []);
   const [answer, setAnswer] = useState('');
   const [queue, setQueue] = useState<string[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
@@ -28,6 +31,7 @@ export default function NativeCodex({ id, workspaceId, open }: Props) {
   const [notice, show] = useState('');
   const [activity, setActivity] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
+  useHistory(workspaceId,id,{native:true,thread:thread.current,messages},busy);
   const control = (action: string, value?: unknown) => invoke('codex_control', { id: current.current, action, value });
 
   useEffect(() => {
@@ -72,6 +76,7 @@ export default function NativeCodex({ id, workspaceId, open }: Props) {
     output.onmessage = e => {
       if (!alive.current || current.current !== request) return;
       switch (e.type) {
+        case 'usage': if (Number.isFinite(e.used)) setUsage(e.used.toLocaleString() + (e.limit ? ' / ' + e.limit.toLocaleString() : '') + ' tokens'); break;
         case 'thread': thread.current = e.id; break;
         case 'started': setActive(true); setActivity('Working'); break;
         case 'activity': setActivity(e.text === 'commandExecution' ? 'Running command' : e.text === 'fileChange' ? 'Editing files' : 'Working'); break;
@@ -170,7 +175,7 @@ export default function NativeCodex({ id, workspaceId, open }: Props) {
           </div>
         </div>
         <div className="kc-footer"><Folder /><span className="truncate" title={tree?.path}>{tree?.label ?? 'Select a worktree'}</span>
-          <span className="ml-auto">Workspace write · Ask on request</span></div>
+          <span className="ml-auto">{usage || 'Workspace write · Ask on request'}</span></div>
       </div>
     </div>
   </section>;
