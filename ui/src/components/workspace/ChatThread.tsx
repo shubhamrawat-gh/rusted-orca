@@ -1,3 +1,4 @@
+import './chat.css';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowDown, Check, Copy } from 'lucide-react';
 import Markdown from 'react-markdown';
@@ -44,7 +45,13 @@ const Entry = memo(function Entry({ message, switched, pending = false }: {
   </>;
 });
 
-export function ChatThread({ messages, answer, running, open }: {
+// Streaming changes only the pending reply. Keep the completed list stable per frame.
+const HistoryEntries = memo(function HistoryEntries({ messages }: { messages: Message[] }) {
+  return messages.map((message, i) => <Entry key={i} message={message}
+    switched={message.role === 'user' && i > 0 && message.modelKey !== messages[i - 1].modelKey} />);
+});
+
+export const ChatThread = memo(function ChatThread({ messages, answer, running, open }: {
   messages: Message[]; answer: string; running: boolean; open: boolean;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -112,11 +119,10 @@ export function ChatThread({ messages, answer, running, open }: {
   return <div className="kc-feed">
     <div ref={viewport} className="kc-thread" tabIndex={0} aria-label="Conversation">
       <div ref={content} className="kc-messages">
-        {(running ? [...messages, { ...last, role: 'assistant' as const, content: answer }] : messages)
-          .map((message, i) => <Entry key={i} message={message} pending={i === messages.length}
-            switched={message.role === 'user' && i > 0 && message.modelKey !== messages[i - 1].modelKey} />)}
+        <HistoryEntries messages={messages} />
+        {running && <Entry message={{ ...last, role: 'assistant', content: answer }} pending />}
       </div>
     </div>
     {showJump && <button className="kc-jump" aria-label="Jump to latest" onClick={() => jump.current()}><ArrowDown /></button>}
   </div>;
-}
+});

@@ -2,7 +2,8 @@ import React, { useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
 import { clampSplitRatio, type SplitDirection, type SplitNode } from '../../lib/layout';
 import type { TerminalSessionInfo } from '../../lib/types';
-import { TerminalPane } from './TerminalPane';
+
+const TerminalPane = React.lazy(() => import('./TerminalPane').then(m => ({ default: m.TerminalPane })));
 
 interface SplitTreeProps {
   node: SplitNode;
@@ -36,25 +37,27 @@ export function SplitTree(props: SplitTreeProps): React.JSX.Element {
           !isFocused && !props.zoomedPaneId && 'opacity-95'
         )}
       >
-        <TerminalPane
-          paneId={node.paneId}
-          sessionId={node.sessionId}
-          title={session?.title ?? 'Terminal'}
-          shell={session?.shell ?? 'shell'}
-          status={session?.agent_status ?? 'idle'}
-          theme={props.theme}
-          fontSize={props.fontSize}
-          fontFamily={props.fontFamily}
-          focused={isFocused}
-          zoomed={props.zoomedPaneId === node.paneId}
-          flashFocus={props.flashPaneId === node.paneId}
-          onFocus={() => props.onFocusPane(node.paneId)}
-          onSplitRight={() => props.onSplitPane(node.paneId, 'horizontal')}
-          onSplitDown={() => props.onSplitPane(node.paneId, 'vertical')}
-          onToggleZoom={() => props.onToggleZoom(node.paneId)}
-          onClose={() => props.onClosePane(node.paneId)}
-          onTitleChange={(t) => props.onTitleChange(node.sessionId, t)}
-        />
+        <React.Suspense fallback={<div role="status" className="p-2 text-xs text-muted-foreground">Opening terminal…</div>}>
+          <TerminalPane
+            paneId={node.paneId}
+            sessionId={node.sessionId}
+            title={session?.title ?? 'Terminal'}
+            shell={session?.shell ?? 'shell'}
+            status={session?.agent_status ?? 'idle'}
+            theme={props.theme}
+            fontSize={props.fontSize}
+            fontFamily={props.fontFamily}
+            focused={isFocused}
+            zoomed={props.zoomedPaneId === node.paneId}
+            flashFocus={props.flashPaneId === node.paneId}
+            onFocus={() => props.onFocusPane(node.paneId)}
+            onSplitRight={() => props.onSplitPane(node.paneId, 'horizontal')}
+            onSplitDown={() => props.onSplitPane(node.paneId, 'vertical')}
+            onToggleZoom={() => props.onToggleZoom(node.paneId)}
+            onClose={() => props.onClosePane(node.paneId)}
+            onTitleChange={(t) => props.onTitleChange(node.sessionId, t)}
+          />
+        </React.Suspense>
       </div>
     );
   }

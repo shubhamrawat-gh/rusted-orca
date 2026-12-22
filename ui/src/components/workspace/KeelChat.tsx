@@ -1,21 +1,13 @@
 import { useHistory, useTranscript, estimatedTokens } from '../../engine/hub';
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { chatCommand, streamChat, desktopChat } from '../../engine/chat';
-import { ChevronDown, Folder, MessageSquarePlus } from 'lucide-react';
+import { ChevronDown, Folder } from 'lucide-react';
 import logo from '../../assets/keel-logo.png';
 import { useAppStore } from '../../store/useAppStore';
 import { ProviderIcon, ModelPicker, ThinkingLevel, recall, remember, type Selection } from './ModelPicker';
 import { PromptBar, type Attachment } from './PromptBar';
 import { useChatCommands, expandPrompt } from './chatCommands';
-import './chat.css';
 import { ChatThread, type Message } from './ChatThread';
-
-export function ChatLauncher() {
-  const launch = useAppStore(s => s.openChat);
-  return <button onClick={() => launch()} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background/80 px-2 text-[11.5px] font-medium text-foreground transition-colors hover:border-foreground/25 hover:bg-accent/60">
-    <MessageSquarePlus className="size-3.5 text-foreground" /> Keel Chat
-  </button>;
-}
 
 export function KeelChat({ id: chatId, workspaceId, open }: { id: string; workspaceId: string; open: boolean }) {
   const seed = useTranscript(chatId);

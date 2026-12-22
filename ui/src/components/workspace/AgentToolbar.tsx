@@ -16,8 +16,14 @@ import { cn } from '../../lib/cn';
 import type { AgentPreset } from '../../lib/types';
 import { useAppStore } from '../../store/useAppStore';
 import { sessionAgent } from '../../lib/sessionAgent';
-import { ChatLauncher } from './KeelChat';
 import { AgentPresetIcon } from '../icons/AgentPresetIcon';
+
+function ChatLauncher() {
+  const launch = useAppStore(s => s.openChat);
+  return <button onClick={() => launch()} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background/80 px-2 text-[11.5px] font-medium text-foreground transition-colors hover:border-foreground/25 hover:bg-accent/60">
+    <MessageSquarePlus className="size-3.5 text-foreground" /> Keel Chat
+  </button>;
+}
 
 export function AgentToolbar(): React.JSX.Element | null {
   const presets = useAppStore((s) => s.presets);

@@ -32,6 +32,7 @@ try {
     window.__TAURI_INTERNALS__ = {
       transformCallback: () => 1,
       invoke: async (name, args) => {
+        if (name === 'get_hud_snapshot') throw new Error('No resource sampler in this fixture');
         if (name === 'codex_turn') {
           window.calls.push([args.text, args.thread]);
           window.emit = args.output.onmessage;

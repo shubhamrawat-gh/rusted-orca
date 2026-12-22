@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { desktopChat } from './chat';
 import { useAppStore } from '../store/useAppStore';
@@ -27,7 +27,8 @@ export function openTranscript(wt:string, data: Transcript, savedId?:string) {
 }
 
 export function useTranscript(id:string) {
-  const [seed] = useState(() => useAppStore.getState().chats.find(c => c.id === id)?.seed);
+  // The tab initializes its state on mount. Don't retain a second snapshot after compaction.
+  const seed = useAppStore(s => s.chats.find(c => c.id === id)?.seed);
   useEffect(() => {
     if (seed) useAppStore.setState(s => ({chats:s.chats.map(c => c.id===id ? {...c,seed:undefined}: c)}));
   }, [id,seed]);

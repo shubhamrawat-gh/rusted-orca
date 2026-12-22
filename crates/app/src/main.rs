@@ -119,8 +119,11 @@ fn get_bootstrap(state: State<'_, AppState>) -> BootstrapPayload {
 }
 
 #[tauri::command]
-fn get_hud_snapshot(state: State<'_, AppState>) -> ResourceHudSnapshot {
-    state.engine.hud_snapshot()
+async fn get_hud_snapshot(state: State<'_, AppState>) -> Result<ResourceHudSnapshot, String> {
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || engine.hud_snapshot())
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

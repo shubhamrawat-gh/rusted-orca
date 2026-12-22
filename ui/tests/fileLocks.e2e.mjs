@@ -15,7 +15,7 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(server.resolvedUrls.local[0]);
   const button = name => page.getByRole('button', { name, exact: true });
-  await button('File locks').click();
+  await page.getByRole('contentinfo').getByRole('button', { name: 'File locks', exact: true }).click();
   await page.getByText('README.md', { exact: true }).click();
   const editor = page.locator('.cm-content');
   await editor.click();
@@ -31,7 +31,7 @@ try {
   assert.ok(await page.getByText(/Read only · claude/).isVisible());
   await header.getByRole('button', { name: /Locked by/ }).click();
   await button('Release anyway').click();
-  await button('File locks').waitFor();
+  await page.getByRole('contentinfo').getByRole('button', { name: 'File locks', exact: true }).waitFor();
   assert.ok((await editor.innerText()).includes('draft'));
   assert.ok(await save.isEnabled());
   await save.click();
@@ -53,7 +53,7 @@ try {
   await button('1 lock').waitFor();
   await header.getByRole('button', { name: /Locked by/ }).click();
   await button('Release anyway').click();
-  await button('File locks').waitFor();
+  await page.getByRole('contentinfo').getByRole('button', { name: 'File locks', exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log('Project locks, editor access, draft preservation and release passed.');
 } finally {

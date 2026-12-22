@@ -31,10 +31,14 @@ try {
   await row.hover();
   await actions.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
   if (process.env.KEEL_QA_DIR) await sidebar.screenshot({ path: process.env.KEEL_QA_DIR + '/sidebar.png' });
+  const loadedChat = () => page.evaluate(() => performance.getEntriesByType('resource')
+    .some(entry => /\/KeelChat-[^/]+\.js$/.test(entry.name)));
+  assert.equal(await loadedChat(), false, 'chat stays off the initial load path');
   await button('Command').click();
   await button('Keel Chat').first().click();
   const input = page.getByLabel('Message', { exact: true });
   await input.fill('Keep this draft');
+  assert.equal(await loadedChat(), true);
   await page.locator('[data-keel-tab]').first().click();
   await page.locator('[data-keel-tab]').last().getByRole('button').first().click();
   assert.equal(await input.inputValue(), 'Keep this draft');
@@ -49,10 +53,16 @@ try {
   console.log({ total, enabled });
   assert.ok(enabled >= 290);
   assert.equal(await dialog.locator('.kc-logo').count(), total);
+  // Scroll a previously off-screen provider into view, then check every asset independently.
+  const masks = dialog.locator('[data-mask]');
+  assert.ok(await masks.count() > 100);
+  assert.equal(await masks.last().evaluate(el => el.style.maskImage), '');
+  await masks.last().scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('[data-mask]')).at(-1)?.style.maskImage);
   const broken = await dialog.locator('.kc-logo').evaluateAll(async marks => {
     const result = await Promise.all(marks.map(async mark => {
       const image = new Image();
-      image.src = mark.src || mark.style.maskImage.slice(5, -2);
+      image.src = mark.src || mark.dataset.mask;
       try { await image.decode(); return null; }
       catch { return mark.parentElement.textContent; }
     }));

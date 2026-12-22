@@ -1723,20 +1723,24 @@ impl Engine {
             true,
             ProcessRefreshKind::nothing().with_memory(),
         );
-        let mut tree_pids = std::collections::HashSet::new();
-        tree_pids.insert(self.inner.pid);
-        let mut frontier = vec![self.inner.pid];
-        while let Some(parent) = frontier.pop() {
-            for (&child_pid, proc_info) in tree_sys.processes() {
-                if proc_info.parent() == Some(parent) && tree_pids.insert(child_pid) {
-                    frontier.push(child_pid);
-                }
+        // Index once instead of rescanning every process for each descendant.
+        let mut children: HashMap<Pid, Vec<Pid>> = HashMap::new();
+        for (&pid, process) in tree_sys.processes() {
+            if let Some(parent) = process.parent() {
+                children.entry(parent).or_default().push(pid);
             }
         }
-        let total_tree_rss_bytes: u64 = tree_pids
-            .iter()
-            .filter_map(|pid| tree_sys.process(*pid).map(|p| p.memory()))
-            .sum();
+        let mut total_tree_rss_bytes = 0;
+        let mut frontier = vec![self.inner.pid];
+        while let Some(pid) = frontier.pop() {
+            if let Some(process) = tree_sys.process(pid) {
+                total_tree_rss_bytes += process.memory();
+            }
+            // Each PID has one parent. Remove consumed edges and guard against PID reuse.
+            if let Some(group) = children.remove(&pid) {
+                frontier.extend(group.into_iter().filter(|child| *child != self.inner.pid));
+            }
+        }
 
         let sessions = self.inner.pty.list_sessions(None);
         let session_count = sessions.len();

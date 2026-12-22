@@ -7,14 +7,12 @@ import { subscribeEngineEvents, useAppStore } from './store/useAppStore';
 import { RightSidebarToggle, TitlebarLeftControls, WindowControls } from './components/chrome/WindowChrome';
 import { WorktreeSidebar } from './components/sidebar/WorktreeSidebar';
 import { TabBar } from './components/workspace/TabBar';
-import { KeelChat } from './components/workspace/KeelChat';
 import { SplitTree } from './components/workspace/SplitTree';
 import { TerminalDiagnosticsModal } from './components/modals/TerminalDiagnosticsModal';
 import { Landing } from './components/workspace/Landing';
 import { SplitPaneLanding } from './components/workspace/SplitPaneLanding';
 import { RightSidebar } from './components/inspector/RightSidebar';
 import { StatusBar } from './components/status-bar/StatusBar';
-import { QuickOpen, WorktreeJumpPalette } from './components/palettes/CommandPalettes';
 import { WorkspaceModals } from './components/modals/WorkspaceModals';
 
 const LazyCodeEditor = React.lazy(() =>
@@ -26,6 +24,21 @@ const LazyDiffViewer = React.lazy(() =>
 const LazySettingsView = React.lazy(() =>
   import('./components/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
 );
+
+const KeelChat = React.lazy(() => import('./components/workspace/KeelChat')
+  .then(m => ({ default: React.memo(m.KeelChat) })));
+const QuickOpen = React.lazy(() => import('./components/palettes/CommandPalettes')
+  .then(m => ({ default: m.QuickOpen })));
+const WorktreeJumpPalette = React.lazy(() => import('./components/palettes/CommandPalettes')
+  .then(m => ({ default: m.WorktreeJumpPalette })));
+
+function Palettes() {
+  const modal = useAppStore(s => s.activeModal);
+  return <Suspense fallback={null}>
+    {modal === 'command-palette' && <WorktreeJumpPalette />}
+    {modal === 'quick-open' && <QuickOpen />}
+  </Suspense>;
+}
 
 const NativeCodex = React.lazy(() => import('./components/workspace/NativeCodex'));
 
@@ -75,14 +88,36 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     void bootstrap();
     const unlisten = subscribeEngineEvents();
-    const timer = window.setInterval(() => {
-      void refreshHud();
-    }, 3000);
-    return () => {
-      unlisten();
-      window.clearInterval(timer);
+    return unlisten;
+  }, [bootstrap]);
+
+  useEffect(() => {
+    if (!bootstrapped) return;
+    // A snapshot walks the OS process tree. Never queue scans or run them when hidden.
+    let disposed = false;
+    let pending = false;
+    let timer: number | undefined;
+    const schedule = () => {
+      if (!disposed && !document.hidden) timer = window.setTimeout(sample, 3000);
     };
-  }, [bootstrap, refreshHud]);
+    async function sample() {
+      if (disposed || document.hidden || pending) return;
+      pending = true;
+      try { await refreshHud(); }
+      finally { pending = false; schedule(); }
+    }
+    function visibilityChanged() {
+      window.clearTimeout(timer);
+      if (!document.hidden) void sample();
+    }
+    schedule();
+    document.addEventListener('visibilitychange', visibilityChanged);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visibilityChanged);
+    };
+  }, [bootstrapped, refreshHud]);
 
   useEffect(() => {
     const refresh = () => void useAppStore.getState().refreshFileLocks();
@@ -390,15 +425,14 @@ export function App(): React.JSX.Element {
                     sessionsById={sessionsById}
                     zoomedPaneId={activeLayout.zoomedPaneId}
                   />
-                  {chats.map(chat => chat.native ? (
-                    <Suspense key={chat.id} fallback={null}>
-                      <NativeCodex id={chat.id} workspaceId={chat.workspace}
-                        open={activeView !== 'settings' && centerMode === 'chat' && activeChat === chat.id && chat.workspace === wtKey && !showFanOutActive} />
-                    </Suspense>
-                  ) : (
-                    <KeelChat key={chat.id} id={chat.id} workspaceId={chat.workspace}
-                      open={activeView !== 'settings' && centerMode === 'chat' && activeChat === chat.id && chat.workspace === wtKey && !showFanOutActive} />
-                  ))}
+                  {chats.map(chat => {
+                    const Chat = chat.native ? NativeCodex : KeelChat;
+                    const open = activeView !== 'settings' && centerMode === 'chat' &&
+                      activeChat === chat.id && chat.workspace === wtKey && !showFanOutActive;
+                    return <Suspense key={chat.id} fallback={open ? <div role="status" className="m-auto text-xs text-muted-foreground">Opening chat…</div> : null}>
+                      <Chat id={chat.id} workspaceId={chat.workspace} open={open} />
+                    </Suspense>;
+                  })}
 
                   {showFanOutActive && fanOutView && effectiveFanOutNode ? (
                     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -505,8 +539,7 @@ export function App(): React.JSX.Element {
       <StatusBar />
 
       {/* Palettes, Modals & Toasts */}
-      <WorktreeJumpPalette />
-      <QuickOpen />
+      <Palettes />
       <WorkspaceModals />
       <TerminalDiagnosticsModal />
       <Toaster theme={config.theme} position="bottom-right" />

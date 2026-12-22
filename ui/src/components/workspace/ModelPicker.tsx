@@ -6,7 +6,7 @@ import { matchesModelSearch } from '../../lib/modelSearch';
 import routes from '../../../../crates/keel-providers/routes.json';
 const templates: Record<string, string> = routes.templates;
 const icons = new Map(Object.entries(import.meta.glob<string>(
-  '../../assets/providers/*.{svg,png,ico}', { eager: true, import: 'default', query: '?url' }
+  '../../assets/providers/*.{svg,png,ico}', { eager: true, import: 'default', query: '?url&no-inline' }
 )).map(([path, src]) => [path.slice(path.lastIndexOf('/') + 1, path.lastIndexOf('.')), src]));
 
 
@@ -292,13 +292,29 @@ const accents: Record<string, string> = {
 const fullColor = new Set(['302ai', 'atomic-chat', 'hpc-ai', 'novita-ai', 'orcarouter',
   'regolo-ai', 'wafer.ai', 'zeldoc', 'zenmux', 'cline-pass', 'gmicloud', 'sakana', 'amd-tokenlab']);
 
+// Keep the URL index small and let one observer request only visible masks.
+const masks = new IntersectionObserver(entries => {
+  for (const { target, isIntersecting } of entries) {
+    if (!isIntersecting || !(target instanceof HTMLElement)) continue;
+    target.style.maskImage = 'url("' + target.dataset.mask + '")';
+    target.style.visibility = 'visible';
+    masks.unobserve(target);
+  }
+}, { rootMargin: '96px' });
+
+function observeMask(node: HTMLSpanElement | null) {
+  if (!node) return;
+  masks.observe(node);
+  return () => masks.unobserve(node);
+}
+
 export function ProviderIcon({ service }: { service: Service }) {
   const src = icons.get(service.id);
   if (!src) return <span className="kc-initial">{service.name.slice(0, 1)}</span>;
-  if (fullColor.has(service.id)) return <img alt="" src={src} className="kc-logo" />;
+  if (fullColor.has(service.id)) return <img alt="" loading="lazy" src={src} className="kc-logo" />;
   const hue = Array.from(service.id).reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0);
-  return <span aria-hidden className="kc-logo kc-logo-tinted" style={{
-    maskImage: 'url("' + src + '")',
+  return <span key={src} ref={observeMask} data-mask={src} aria-hidden className="kc-logo kc-logo-tinted" style={{
+    visibility: 'hidden',
     backgroundColor: accents[service.id] ?? 'hsl(' + hue + ' 65% 60%)'
   }} />;
 }
