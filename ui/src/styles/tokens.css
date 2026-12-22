@@ -86,13 +86,13 @@
   --sidebar-ring: #a1a1a1;
 
   /* Pane Title Overlay */
-  --terminal-pane-title-on-dark-fg: rgb(255 255 255 / 0.52);
+  --terminal-pane-title-on-dark-fg: rgb(255 255 255 / 0.65);
   --terminal-pane-title-on-dark-input-fg: rgb(255 255 255 / 0.7);
   --terminal-pane-title-on-dark-placeholder: rgb(255 255 255 / 0.38);
   --terminal-pane-title-on-dark-button-fg: rgb(255 255 255);
   --terminal-pane-title-on-dark-button-hover-fg: rgb(255 255 255);
   --terminal-pane-title-on-dark-input-bg: rgb(255 255 255 / 0.04);
-  --terminal-pane-title-on-dark-separator: rgb(255 255 255 / 0.06);
+  --terminal-pane-title-on-dark-separator: rgb(255 255 255 / 0.11);
   --terminal-pane-title-on-light-fg: rgb(24 24 27 / 0.64);
   --terminal-pane-title-on-light-input-fg: rgb(24 24 27 / 0.82);
   --terminal-pane-title-on-light-placeholder: rgb(24 24 27 / 0.48);
@@ -200,22 +200,22 @@
   --unread-inverse: #3b82f6;
   --activity-bell-dot: hsl(215 40% 62%);
 
-  /* Recessed workspace rails with a quieter contrast step into the editor. */
-  --worktree-sidebar: #131417;
+  /* Give both sidebars a distinct edge against the black terminal. */
+  --worktree-sidebar: #191919;
   --worktree-sidebar-foreground: #f4f4f5;
-  --worktree-sidebar-accent: #212123;
+  --worktree-sidebar-accent: #292929;
   --worktree-sidebar-accent-foreground: #ffffff;
-  --worktree-sidebar-border: rgb(255 255 255 / 0.08);
+  --worktree-sidebar-border: rgb(255 255 255 / 0.12);
   --worktree-sidebar-section-divider: rgb(255 255 255 / 0.14);
   --worktree-sidebar-ring: #71717a;
 
-  --sidebar: #121213;
+  --sidebar: var(--worktree-sidebar);
   --sidebar-foreground: #f4f4f5;
   --sidebar-primary: #1447e6;
   --sidebar-primary-foreground: #f0f0f0;
-  --sidebar-accent: #232325;
+  --sidebar-accent: var(--worktree-sidebar-accent);
   --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: rgb(255 255 255 / 0.08);
+  --sidebar-border: var(--worktree-sidebar-border);
   --sidebar-ring: #525252;
 
   --split-divider: #71717a;

@@ -1,3 +1,7 @@
+.pane {
+  background-color: var(--keel-terminal-bg);
+}
+
 .terminal-container {
   flex: 1;
   overflow: hidden;
@@ -174,7 +178,6 @@
   --keel-pane-title-button-hover-fg: var(--terminal-pane-title-on-light-button-hover-fg);
   --keel-pane-title-input-bg: var(--terminal-pane-title-on-light-input-bg);
   --keel-pane-title-separator: var(--terminal-pane-title-on-light-separator);
-  --keel-pane-title-bg: #ffffff;
 }
 
 .dark,
@@ -186,7 +189,6 @@
   --keel-pane-title-button-hover-fg: var(--terminal-pane-title-on-dark-button-hover-fg);
   --keel-pane-title-input-bg: var(--terminal-pane-title-on-dark-input-bg);
   --keel-pane-title-separator: var(--terminal-pane-title-on-dark-separator);
-  --keel-pane-title-bg: #282c34;
 }
 
 .pane-title-overlay-layer {
@@ -210,7 +212,7 @@
   font-size: 12px;
   font-family: var(--font-mono);
   color: var(--keel-pane-title-fg);
-  background: var(--keel-pane-title-bg);
+  background: var(--keel-terminal-bg);
   border-bottom: 1px solid var(--keel-pane-title-separator);
   pointer-events: auto;
   user-select: none;
@@ -263,8 +265,8 @@
   height: 23px;
   background: radial-gradient(
     circle,
-    var(--keel-pane-title-bg) 0 44%,
-    color-mix(in srgb, var(--keel-pane-title-bg) 74%, transparent) 62%,
+    var(--keel-terminal-bg) 0 44%,
+    color-mix(in srgb, var(--keel-terminal-bg) 74%, transparent) 62%,
     transparent 100%
   );
   border-radius: 9999px;

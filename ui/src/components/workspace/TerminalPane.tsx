@@ -155,13 +155,15 @@ function formatDiagnosticsText(diag: TerminalDiagnostics, renderer?: string): st
   ].join('\n');
 }
 
+const terminalBackground = { dark: '#000000', light: '#ffffff' };
+
 function buildXtermTheme(mode: 'dark' | 'light'): ITheme {
   if (mode === 'light') {
     return {
-      background: '#ffffff',
+      background: terminalBackground.light,
       foreground: '#2e3434',
       cursor: '#2e3434',
-      cursorAccent: '#ffffff',
+      cursorAccent: terminalBackground.light,
       selectionBackground: '#accef7',
       selectionForeground: '#2e3434',
       black: '#2e3436',
@@ -184,11 +186,11 @@ function buildXtermTheme(mode: 'dark' | 'light'): ITheme {
     };
   }
   return {
-    background: '#282c34',
+    background: terminalBackground.dark,
     foreground: '#ffffff',
     cursor: '#ffffff',
-    cursorAccent: '#282c34',
-    selectionBackground: '#5a7898',
+    cursorAccent: terminalBackground.dark,
+    selectionBackground: '#484848',
     selectionForeground: '#ffffff',
     black: '#1d1f21',
     red: '#cc6666',
@@ -635,7 +637,7 @@ export function TerminalPane({
         flashFocus && 'pane-focus-rim-flash',
         dragHover && 'ring-2 ring-inset ring-keel-accent/70'
       )}
-      style={{ backgroundColor: theme === 'dark' ? '#282c34' : '#ffffff' }}
+      style={{ '--keel-terminal-bg': terminalBackground[theme] } as React.CSSProperties}
     >
       {/* 24px Title overlay bar OR chromeless hover controls */}
       <div className="pane-title-overlay-layer">
